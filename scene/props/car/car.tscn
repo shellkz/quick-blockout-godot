@@ -1,0 +1,168 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/csg/csg_mirror_3d.gd" id="1_hk25i"]
+
+[sub_resource type="BoxMesh" id="BoxMesh_4475t"]
+size = Vector3(1.7, 0.5, 4)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_in4tk"]
+resource_name = "paint"
+albedo_color = Color(0.72156864, 0.19607843, 0.16470589, 1)
+uv1_triplanar = true
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_oljeb"]
+top_radius = 0.4
+bottom_radius = 0.4
+height = 0.4
+radial_segments = 12
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_ljtf8"]
+resource_name = "dark"
+albedo_color = Color(0.22745098, 0.22745098, 0.24313726, 1)
+uv1_triplanar = true
+
+[sub_resource type="BoxMesh" id="BoxMesh_6egrs"]
+size = Vector3(1.4, 0.5, 2)
+
+[sub_resource type="BoxMesh" id="BoxMesh_hrjm6"]
+size = Vector3(0.1, 0.28, 0.75)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_njsrw"]
+resource_name = "glass"
+albedo_color = Color(0.17254902, 0.26666668, 0.32941177, 1)
+uv1_triplanar = true
+
+[sub_resource type="BoxMesh" id="BoxMesh_hqgej"]
+size = Vector3(1.2, 0.32, 0.1)
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_dmnlq"]
+top_radius = 0.33
+bottom_radius = 0.33
+height = 0.22
+radial_segments = 12
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_ol3d6"]
+resource_name = "rubber"
+albedo_color = Color(0.14901961, 0.14901961, 0.16470589, 1)
+uv1_triplanar = true
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_r16g1"]
+top_radius = 0.15
+bottom_radius = 0.15
+height = 0.06
+radial_segments = 12
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_2hi3q"]
+resource_name = "metal"
+albedo_color = Color(0.7058824, 0.72156864, 0.7372549, 1)
+uv1_triplanar = true
+
+[sub_resource type="BoxMesh" id="BoxMesh_th28y"]
+size = Vector3(0.2, 0.04, 0.06)
+
+[sub_resource type="BoxMesh" id="BoxMesh_ij5xv"]
+size = Vector3(0.2, 0.15, 0.08)
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_7e7k4"]
+top_radius = 0.11
+bottom_radius = 0.11
+height = 0.08
+radial_segments = 12
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_pnm0c"]
+resource_name = "light"
+albedo_color = Color(1, 0.8784314, 0.5411765, 1)
+uv1_triplanar = true
+
+[sub_resource type="BoxMesh" id="BoxMesh_15mia"]
+size = Vector3(1.6, 0.14, 0.12)
+
+[node name="car" type="CSGCombiner3D" unique_id=855732119]
+
+[node name="body" type="CSGCombiner3D" parent="." unique_id=620338236]
+
+[node name="hull" type="CSGMesh3D" parent="body" unique_id=1773316334]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.6, 0)
+mesh = SubResource("BoxMesh_4475t")
+material = SubResource("StandardMaterial3D_in4tk")
+
+[node name="wheel_arches" type="CSGCombiner3D" parent="body" unique_id=728278704]
+operation = 2
+script = ExtResource("1_hk25i")
+axes = 5
+
+[node name="arch" type="CSGMesh3D" parent="body/wheel_arches" unique_id=1619407180]
+transform = Transform3D(-4.371139e-08, -1, 0, 1, -4.371139e-08, 0, 0, 0, 1, 0.85, 0.33, 1.25)
+mesh = SubResource("CylinderMesh_oljeb")
+material = SubResource("StandardMaterial3D_ljtf8")
+
+[node name="cabin" type="CSGCombiner3D" parent="." unique_id=551179020]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.08, -0.2)
+
+[node name="shell" type="CSGMesh3D" parent="cabin" unique_id=909731959]
+mesh = SubResource("BoxMesh_6egrs")
+material = SubResource("StandardMaterial3D_in4tk")
+
+[node name="side_windows" type="CSGCombiner3D" parent="cabin" unique_id=1988680331]
+operation = 2
+script = ExtResource("1_hk25i")
+axes = 5
+
+[node name="window" type="CSGMesh3D" parent="cabin/side_windows" unique_id=793425356]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.7, 0.04, 0.45)
+mesh = SubResource("BoxMesh_hrjm6")
+material = SubResource("StandardMaterial3D_njsrw")
+
+[node name="windshields" type="CSGCombiner3D" parent="cabin" unique_id=371563178]
+operation = 2
+script = ExtResource("1_hk25i")
+axes = 4
+
+[node name="windshield" type="CSGMesh3D" parent="cabin/windshields" unique_id=2024519669]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.04, 1)
+mesh = SubResource("BoxMesh_hqgej")
+material = SubResource("StandardMaterial3D_njsrw")
+
+[node name="wheels" type="CSGCombiner3D" parent="." unique_id=1753520439]
+script = ExtResource("1_hk25i")
+axes = 5
+
+[node name="tire" type="CSGMesh3D" parent="wheels" unique_id=875879415]
+transform = Transform3D(-4.371139e-08, -1, 0, 1, -4.371139e-08, 0, 0, 0, 1, 0.75, 0.33, 1.25)
+mesh = SubResource("CylinderMesh_dmnlq")
+material = SubResource("StandardMaterial3D_ol3d6")
+
+[node name="hub" type="CSGMesh3D" parent="wheels" unique_id=1196700966]
+transform = Transform3D(-4.371139e-08, -1, 0, 1, -4.371139e-08, 0, 0, 0, 1, 0.86, 0.33, 1.25)
+mesh = SubResource("CylinderMesh_r16g1")
+material = SubResource("StandardMaterial3D_2hi3q")
+
+[node name="side_mirrors" type="CSGCombiner3D" parent="." unique_id=1153041738]
+script = ExtResource("1_hk25i")
+
+[node name="arm" type="CSGMesh3D" parent="side_mirrors" unique_id=2044295490]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.78, 0.95, 0.6)
+mesh = SubResource("BoxMesh_th28y")
+material = SubResource("StandardMaterial3D_ljtf8")
+
+[node name="head" type="CSGMesh3D" parent="side_mirrors" unique_id=1403705369]
+transform = Transform3D(0.9396926, 0, 0.34202012, 0, 1, 0, -0.34202012, 0, 0.9396926, 0.93, 1, 0.6)
+mesh = SubResource("BoxMesh_ij5xv")
+material = SubResource("StandardMaterial3D_in4tk")
+
+[node name="headlights" type="CSGCombiner3D" parent="." unique_id=2015218195]
+script = ExtResource("1_hk25i")
+
+[node name="headlight" type="CSGMesh3D" parent="headlights" unique_id=1414622660]
+transform = Transform3D(1, 0, 0, 0, -4.371139e-08, -1, 0, 1, -4.371139e-08, 0.6, 0.68, 2)
+mesh = SubResource("CylinderMesh_7e7k4")
+material = SubResource("StandardMaterial3D_pnm0c")
+
+[node name="bumpers" type="CSGCombiner3D" parent="." unique_id=956710337]
+script = ExtResource("1_hk25i")
+axes = 4
+
+[node name="bumper" type="CSGMesh3D" parent="bumpers" unique_id=750825907]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.44, 2)
+mesh = SubResource("BoxMesh_15mia")
+material = SubResource("StandardMaterial3D_2hi3q")

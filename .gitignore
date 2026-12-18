@@ -1,0 +1,18 @@
+# Godot cache
+.godot/
+/android/
+
+# Build reuslt
+/build/
+/export/
+
+# IDE setting
+.vscode/
+.idea/
+
+# Temp and system file
+*.tmp
+*.log
+.DS_Store
+Thumbs.db
+desktop.ini

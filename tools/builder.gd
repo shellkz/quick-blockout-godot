@@ -1,0 +1,295 @@
+extends RefCounted
+## Converts a JSON model into a CSG node tree, and saves it as a scene or a baked mesh.
+## On failure, error holds the location and the reason.
+
+const Mirror = preload("res://scripts/csg/csg_mirror_3d.gd")
+
+const COMMON_FIELDS: Array[String] = ["type", "name", "position", "rotation"]
+const AXES: Array[String] = ["x", "y", "z"]
+const CYLINDER_SIDES := 12
+const DEFAULT_COLOR := Color("#d9ccb8")
+
+var error := ""
+
+var _materials := {}
+var _default_material := _new_material("default", DEFAULT_COLOR)
+
+## Definition of each node type.
+## validate(data, location) -> bool: checks the fields.
+## build(data, location) -> CSGShape3D: creates the node, without the common fields.
+var _nodes := {
+	"box": {
+		"validate": _check_fields.bind(["size"], ["material"]),
+		"build": _build_box,
+	},
+	"cylinder": {
+		"validate": _check_fields.bind(["radius", "height"], ["material"]),
+		"build": _build_cylinder,
+	},
+	"group": {
+		"validate": _check_fields.bind(["nodes"], []),
+		"build": _build_combiner.bind(CSGShape3D.OPERATION_UNION),
+	},
+	"subtract": {
+		"validate": _check_fields.bind(["nodes"], []),
+		"build": _build_combiner.bind(CSGShape3D.OPERATION_SUBTRACTION),
+	},
+	"mirror": {
+		"validate": _check_fields.bind(["axes", "nodes"], []),
+		"build": _build_mirror,
+	},
+}
+
+
+## Reads a JSON file and returns its CSG node tree, or null on failure. The caller frees the tree.
+func build_csg(json_path: String) -> CSGShape3D:
+	error = ""
+	var file := FileAccess.open(json_path, FileAccess.READ)
+	if file == null:
+		_fail(json_path, "無法讀取，%s" % error_string(FileAccess.get_open_error()))
+		return null
+
+	var json := JSON.new()
+	if json.parse(file.get_as_text()) != OK:
+		_fail(json_path, "JSON 第 %d 行有錯，%s" % [json.get_error_line(), json.get_error_message()])
+		return null
+	if json.data is not Dictionary or not json.data.has("solid"):
+		_fail(json_path, "最外層必須是物件，而且要有 solid")
+		return null
+	for key: String in json.data:
+		if key not in ["materials", "solid"]:
+			_fail(key, "不認得的欄位")
+			return null
+	if not _build_materials(json.data.get("materials", {})):
+		return null
+	return _build_node(json.data["solid"], "solid")
+
+
+## Fills _materials with one material per name in the JSON materials list.
+func _build_materials(value: Variant) -> bool:
+	_materials = {}
+	if value is not Dictionary:
+		_fail("materials", "必須是物件")
+		return false
+	for material_name: String in value:
+		var location := "materials.%s" % material_name
+		var definition: Variant = value[material_name]
+		if definition is not Dictionary:
+			_fail(location, "必須是物件")
+			return false
+		for key: String in definition:
+			if key != "color":
+				_fail("%s.%s" % [location, key], "不認得的欄位")
+				return false
+		if not definition.has("color"):
+			_fail(location + ".color", "缺少必填欄位")
+			return false
+		var color: Variant = definition["color"]
+		if color is not String or color.length() != 7 or not color.begins_with("#") or not Color.html_is_valid(color):
+			_fail(location + ".color", "必須是 \"#rrggbb\"")
+			return false
+		_materials[material_name] = _new_material(material_name, Color.html(color))
+	return true
+
+
+func _new_material(material_name: String, color: Color) -> StandardMaterial3D:
+	var material := StandardMaterial3D.new()
+	material.resource_name = material_name
+	material.albedo_color = color
+	material.uv1_triplanar = true
+	return material
+
+
+func save_scene(csg_root: CSGShape3D, path: String) -> bool:
+	error = ""
+	_set_owner(csg_root, csg_root)
+	var scene := PackedScene.new()
+	var result := scene.pack(csg_root)
+	if result != OK:
+		_fail(path, "無法打包場景，%s" % error_string(result))
+		return false
+	return _save(scene, path)
+
+
+## Computes the CSG tree and returns it as a mesh, or null on failure.
+func bake_mesh(scene_tree: SceneTree, csg_root: CSGShape3D) -> ArrayMesh:
+	error = ""
+	# Wrap the tree in an identity combiner: baking drops the transform of the topmost node.
+	# Then wait a frame, because CSG shapes update deferred and only inside the scene tree.
+	var wrapper := CSGCombiner3D.new()
+	wrapper.add_child(csg_root)
+	scene_tree.root.add_child(wrapper)
+	await scene_tree.process_frame
+	var mesh := wrapper.bake_static_mesh()
+	wrapper.remove_child(csg_root)
+	wrapper.free()
+	if mesh == null or mesh.get_surface_count() == 0:
+		_fail("solid", "算出來的形狀是空的")
+		return null
+	return mesh
+
+
+func save_mesh(mesh: ArrayMesh, path: String) -> bool:
+	error = ""
+	return _save(mesh, path)
+
+
+func _save(resource: Resource, path: String) -> bool:
+	var result := ResourceSaver.save(resource, path)
+	if result != OK:
+		_fail(path, "無法存檔，%s" % error_string(result))
+	return result == OK
+
+
+## Builds the node described by data, including its children. Returns null on failure.
+## location is the position of data in the JSON, such as solid.nodes[1].
+func _build_node(data: Variant, location: String) -> CSGShape3D:
+	if data is not Dictionary:
+		_fail(location, "必須是物件")
+		return null
+	if not data.has("type"):
+		_fail(location + ".type", "缺少必填欄位")
+		return null
+	if not _nodes.has(data["type"]):
+		_fail(location + ".type", "不認得的 type：%s" % [data["type"]])
+		return null
+
+	var factory: Dictionary = _nodes[data["type"]]
+	if not factory.validate.call(data, location):
+		return null
+	var node: CSGShape3D = factory.build.call(data, location)
+	_apply_common(node, data, location)
+
+	if error != "":
+		node.free()
+		return null
+	return node
+
+
+func _build_box(data: Dictionary, location: String) -> CSGShape3D:
+	var mesh := BoxMesh.new()
+	mesh.size = _to_vector3(data["size"], location + ".size")
+	if minf(mesh.size.x, minf(mesh.size.y, mesh.size.z)) <= 0.0:
+		_fail(location + ".size", "必須大於 0")
+	return _mesh_node(mesh, data, location)
+
+
+func _build_cylinder(data: Dictionary, location: String) -> CSGShape3D:
+	var radius := _to_positive(data["radius"], location + ".radius")
+	var mesh := CylinderMesh.new()
+	mesh.top_radius = radius
+	mesh.bottom_radius = radius
+	mesh.height = _to_positive(data["height"], location + ".height")
+	mesh.radial_segments = CYLINDER_SIDES
+	return _mesh_node(mesh, data, location)
+
+
+func _mesh_node(mesh: Mesh, data: Dictionary, location: String) -> CSGMesh3D:
+	var node := CSGMesh3D.new()
+	node.mesh = mesh
+	if not data.has("material"):
+		node.material = _default_material
+	elif _materials.has(data["material"]):
+		node.material = _materials[data["material"]]
+	else:
+		_fail(location + ".material", "materials 裡沒有這個名字：%s" % [data["material"]])
+	return node
+
+
+## Builds a combiner that applies operation to every child after the first.
+func _build_combiner(data: Dictionary, location: String, operation: CSGShape3D.Operation) -> CSGShape3D:
+	var combiner := CSGCombiner3D.new()
+	_add_nodes(combiner, data["nodes"], location + ".nodes", operation)
+	return combiner
+
+
+func _add_nodes(parent: CSGShape3D, nodes: Variant, location: String, operation: CSGShape3D.Operation) -> void:
+	if nodes is not Array or nodes.is_empty():
+		_fail(location, "必須是陣列，而且不能是空的")
+		return
+	for i: int in nodes.size():
+		var child := _build_node(nodes[i], "%s[%d]" % [location, i])
+		if child == null:
+			return
+		if i > 0:
+			child.operation = operation
+		parent.add_child(child, true)
+
+
+## Builds a CSGMirror3D that holds the union of nodes.
+func _build_mirror(data: Dictionary, location: String) -> CSGShape3D:
+	var mirror := Mirror.new()
+	mirror.axes = _to_axis_flags(data["axes"], location + ".axes")
+	_add_nodes(mirror, data["nodes"], location + ".nodes", CSGShape3D.OPERATION_UNION)
+	return mirror
+
+
+## Converts axis names to CSGMirror3D.axes flags, such as ["x", "z"] to 5.
+func _to_axis_flags(value: Variant, location: String) -> int:
+	var flags := 0
+	if value is Array:
+		for axis: Variant in value:
+			var flag := 1 << AXES.find(axis) if axis in AXES else 0
+			if flag == 0 or flags & flag:
+				flags = 0
+				break
+			flags |= flag
+	if flags == 0:
+		_fail(location, "必須是 \"x\"、\"y\"、\"z\" 組成的陣列，不能是空的或重複")
+	return flags
+
+
+func _apply_common(node: Node3D, data: Dictionary, location: String) -> void:
+	var node_name: Variant = data.get("name", data["type"])
+	if node_name is String and node_name != "":
+		node.name = node_name
+	else:
+		_fail(location + ".name", "必須是文字，而且不能是空的")
+	if data.has("position"):
+		node.position = _to_vector3(data["position"], location + ".position")
+	if data.has("rotation"):
+		node.rotation_degrees = _to_vector3(data["rotation"], location + ".rotation")
+
+
+## Checks that data has every required field and no unknown ones.
+func _check_fields(data: Dictionary, location: String, required: Array, optional: Array) -> bool:
+	for key: String in data:
+		if key not in COMMON_FIELDS and key not in required and key not in optional:
+			_fail("%s.%s" % [location, key], "不認得的欄位")
+			return false
+	for key: String in required:
+		if not data.has(key):
+			_fail("%s.%s" % [location, key], "缺少必填欄位")
+			return false
+	return true
+
+
+func _to_vector3(value: Variant, location: String) -> Vector3:
+	if value is Array and value.size() == 3 and value.all(_is_number):
+		return Vector3(value[0], value[1], value[2])
+	_fail(location, "必須是三個數字")
+	return Vector3.ZERO
+
+
+func _to_positive(value: Variant, location: String) -> float:
+	if _is_number(value) and value > 0:
+		return value
+	_fail(location, "必須是大於 0 的數字")
+	return 0.0
+
+
+func _is_number(value: Variant) -> bool:
+	return value is float or value is int
+
+
+## Sets the owner of every descendant of node to scene_root.
+func _set_owner(node: Node, scene_root: Node) -> void:
+	for child in node.get_children():
+		child.owner = scene_root
+		_set_owner(child, scene_root)
+
+
+## Records an error, unless one is already recorded.
+func _fail(location: String, message: String) -> void:
+	if error == "":
+		error = "%s：%s" % [location, message]

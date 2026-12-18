@@ -1,0 +1,8 @@
+[gd_scene format=3 uid="uid://duvsbx70yk1ya"]
+
+[ext_resource type="ArrayMesh" uid="uid://d06cod5fmyf1h" path="res://scene/props/car/car.mesh" id="1_rys2s"]
+
+[node name="Node3D" type="Node3D" unique_id=1511057206]
+
+[node name="MeshInstance3D" type="MeshInstance3D" parent="." unique_id=1373847563]
+mesh = ExtResource("1_rys2s")
