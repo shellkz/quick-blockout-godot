@@ -108,6 +108,7 @@ func _new_material(material_name: String, color: Color) -> StandardMaterial3D:
 	material.resource_name = material_name
 	material.albedo_color = color
 	material.uv1_triplanar = true
+	material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
 	return material
 
 
