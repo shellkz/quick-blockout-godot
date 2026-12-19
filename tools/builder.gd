@@ -22,7 +22,7 @@ var _default_material := _new_material("default", DEFAULT_COLOR)
 ## build(data, location) -> CSGShape3D: creates the node, without the common fields.
 var _nodes := {
 	"box": {
-		"validate": _check_fields.bind(["size"], ["material"]),
+		"validate": _check_shape.bind(["size"], ["material"], []),
 		"build": _build_box,
 	},
 	"cylinder": {
@@ -34,7 +34,7 @@ var _nodes := {
 		"build": _build_sphere,
 	},
 	"frustum": {
-		"validate": _check_fields.bind(["bottom", "top", "height"], ["topOffset", "material"]),
+		"validate": _check_shape.bind(["bottom", "top"], ["topOffset", "material"], ["height"]),
 		"build": _build_frustum,
 	},
 	"group": {
@@ -183,7 +183,11 @@ func _build_node(data: Variant, location: String) -> CSGShape3D:
 
 func _build_box(data: Dictionary, location: String) -> CSGShape3D:
 	var mesh := BoxMesh.new()
-	mesh.size = _to_vector3(data["size"], location + ".size")
+	if data.has("from"):
+		var section := _to_vector2(data["size"], location + ".size")
+		mesh.size = Vector3(section.x, _to_length(data, location), section.y)
+	else:
+		mesh.size = _to_vector3(data["size"], location + ".size")
 	if minf(mesh.size.x, minf(mesh.size.y, mesh.size.z)) <= 0.0:
 		_fail(location + ".size", "必須大於 0")
 	return _mesh_node(mesh, data, location)
@@ -200,7 +204,7 @@ func _build_cylinder(data: Dictionary, location: String) -> CSGShape3D:
 		mesh.top_radius = _to_non_negative(data["topRadius"], location + ".topRadius")
 		if mesh.bottom_radius == 0.0 and mesh.top_radius == 0.0:
 			_fail(location + ".topRadius", "不能和 bottomRadius 都是 0")
-	mesh.height = _to_positive(data["height"], location + ".height")
+	mesh.height = _to_length(data, location)
 	if data.get("segments") == 3:
 		_fail(location + ".segments", "至少是 4，三角柱請用 frustum，把 top 的其中一邊設成 0")
 	mesh.radial_segments = _to_count(data.get("segments", DEFAULT_SEGMENTS), MIN_SEGMENTS, location + ".segments")
@@ -226,7 +230,7 @@ func _build_frustum(data: Dictionary, location: String) -> CSGShape3D:
 	mesh.top = _to_vector2(data["top"], location + ".top")
 	if minf(mesh.top.x, mesh.top.y) < 0.0:
 		_fail(location + ".top", "不能小於 0")
-	mesh.height = _to_positive(data["height"], location + ".height")
+	mesh.height = _to_length(data, location)
 	mesh.top_offset = _to_vector2(data.get("topOffset", [0, 0]), location + ".topOffset")
 	return _mesh_node(mesh, data, location)
 
@@ -296,6 +300,42 @@ func _apply_common(node: Node3D, data: Dictionary, location: String) -> void:
 		node.position = _to_vector3(data["position"], location + ".position")
 	if data.has("rotation"):
 		node.rotation_degrees = _to_vector3(data["rotation"], location + ".rotation")
+	if data.has("from"):
+		node.transform = _between(_to_vector3(data["from"], location + ".from"), _to_vector3(data["to"], location + ".to"))
+
+
+## Returns the height of a shape, or the distance between its end points if it has them.
+func _to_length(data: Dictionary, location: String) -> float:
+	if not data.has("from"):
+		return _to_positive(data["height"], location + ".height")
+	var from := _to_vector3(data["from"], location + ".from")
+	var to := _to_vector3(data["to"], location + ".to")
+	if from.is_equal_approx(to):
+		_fail(location + ".to", "不能和 from 是同一點")
+	return from.distance_to(to)
+
+
+## Returns the transform that puts the bottom of a centered shape at from and its top at to.
+func _between(from: Vector3, to: Vector3) -> Transform3D:
+	var direction := from.direction_to(to)
+	# Keep the width (x) level, so that a leaning board lies flat against a wall.
+	# A vertical shape has no level direction of its own, so it keeps the x axis.
+	var side := Vector3.UP.cross(direction).normalized()
+	if side.is_zero_approx():
+		side = Vector3.RIGHT
+	return Transform3D(Basis(side, direction, side.cross(direction)), (from + to) / 2.0)
+
+
+## Checks the fields of a shape that can be placed by its two end points.
+## from and to replace position, rotation, topOffset and the fields in lengths.
+func _check_shape(data: Dictionary, location: String, required: Array, optional: Array, lengths: Array) -> bool:
+	if not data.has("from") and not data.has("to"):
+		return _check_fields(data, location, required + lengths, optional)
+	for key: String in ["position", "rotation", "topOffset"] + lengths:
+		if data.has(key):
+			_fail("%s.%s" % [location, key], "不能和 from、to 一起寫")
+			return false
+	return _check_fields(data, location, required + ["from", "to"], optional)
 
 
 ## Checks the fields of a cylinder, which needs either radius or both bottomRadius and topRadius.
@@ -305,7 +345,7 @@ func _check_cylinder(data: Dictionary, location: String) -> bool:
 		_fail(location + ".radius", "不能和 bottomRadius、topRadius 一起寫")
 		return false
 	var radii := ["bottomRadius", "topRadius"] if has_radii else ["radius"]
-	return _check_fields(data, location, radii + ["height"], ["segments", "material"])
+	return _check_shape(data, location, radii, ["segments", "material"], ["height"])
 
 
 ## Checks that data has every required field and no unknown ones.
