@@ -123,6 +123,7 @@ func save_scene(csg_root: CSGShape3D, path: String) -> bool:
 
 
 ## Computes the CSG tree and returns it as a mesh, or null on failure.
+## Each surface is named after its material.
 func bake_mesh(scene_tree: SceneTree, csg_root: CSGShape3D) -> ArrayMesh:
 	error = ""
 	# Wrap the tree in an identity combiner: baking drops the transform of the topmost node.
@@ -137,6 +138,8 @@ func bake_mesh(scene_tree: SceneTree, csg_root: CSGShape3D) -> ArrayMesh:
 	if mesh == null or mesh.get_surface_count() == 0:
 		_fail("solid", "算出來的形狀是空的")
 		return null
+	for surface in mesh.get_surface_count():
+		mesh.surface_set_name(surface, mesh.surface_get_material(surface).resource_name)
 	return mesh
 
 
@@ -208,7 +211,7 @@ func _build_sphere(data: Dictionary, location: String) -> CSGShape3D:
 	mesh.radius = _to_positive(data["radius"], location + ".radius")
 	mesh.height = mesh.radius * 2.0
 	mesh.radial_segments = _to_count(data.get("segments", DEFAULT_SEGMENTS), MIN_SEGMENTS, location + ".segments")
-	var rings := _to_count(data.get("rings", maxi(mesh.radial_segments / 2, 2)), 2, location + ".rings")
+	var rings := _to_count(data.get("rings", maxi(int(mesh.radial_segments / 2.0), 2)), 2, location + ".rings")
 	# JSON counts the bands from pole to pole, Godot counts the edge loops between them.
 	mesh.rings = rings - 1
 	return _mesh_node(mesh, data, location)

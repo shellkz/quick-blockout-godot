@@ -62,88 +62,88 @@ radial_segments = 12
 [sub_resource type="BoxMesh" id="BoxMesh_w088j"]
 size = Vector3(0.12, 0.08, 0.06)
 
-[node name="crt" type="CSGCombiner3D" unique_id=594199537]
+[node name="crt" type="CSGCombiner3D" unique_id=1878899638]
 
-[node name="base" type="CSGMesh3D" parent="." unique_id=1386778889]
+[node name="base" type="CSGMesh3D" parent="." unique_id=1857346990]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.04, 0.05)
 mesh = SubResource("BoxMesh_ix4ca")
 material = SubResource("StandardMaterial3D_tfiiq")
 
-[node name="neck" type="CSGMesh3D" parent="." unique_id=1005044633]
+[node name="neck" type="CSGMesh3D" parent="." unique_id=1673970196]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.14, 0.05)
 mesh = SubResource("CylinderMesh_n7ccw")
 material = SubResource("StandardMaterial3D_tfiiq")
 
-[node name="bezel" type="CSGCombiner3D" parent="." unique_id=118640800]
+[node name="bezel" type="CSGCombiner3D" parent="." unique_id=1864840768]
 
-[node name="frame" type="CSGMesh3D" parent="bezel" unique_id=1352150300]
+[node name="frame" type="CSGMesh3D" parent="bezel" unique_id=1387338247]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.83, 0.3)
 mesh = SubResource("BoxMesh_0ll8b")
 material = SubResource("StandardMaterial3D_tfiiq")
 
-[node name="opening" type="CSGMesh3D" parent="bezel" unique_id=2145656082]
+[node name="opening" type="CSGMesh3D" parent="bezel" unique_id=304597844]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.93, 0.5)
 operation = 2
 mesh = SubResource("BoxMesh_u60re")
 material = SubResource("StandardMaterial3D_tfiiq")
 
-[node name="glass" type="CSGMesh3D" parent="." unique_id=351413738]
+[node name="glass" type="CSGMesh3D" parent="." unique_id=555542468]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.93, 0.39)
 mesh = SubResource("BoxMesh_qckrv")
 material = SubResource("StandardMaterial3D_tfiiq")
 
-[node name="shell" type="CSGCombiner3D" parent="." unique_id=1753255620]
+[node name="shell" type="CSGCombiner3D" parent="." unique_id=1975768188]
 
-[node name="body" type="CSGMesh3D" parent="shell" unique_id=651891105]
+[node name="body" type="CSGMesh3D" parent="shell" unique_id=1013083364]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.83, -0.05)
 mesh = SubResource("BoxMesh_6hop1")
 material = SubResource("StandardMaterial3D_tfiiq")
 
-[node name="vent_1" type="CSGMesh3D" parent="shell" unique_id=529815591]
+[node name="vent_1" type="CSGMesh3D" parent="shell" unique_id=1044330314]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.405, -0.19)
 operation = 2
 mesh = SubResource("BoxMesh_rnute")
 material = SubResource("StandardMaterial3D_tfiiq")
 
-[node name="vent_2" type="CSGMesh3D" parent="shell" unique_id=2070702104]
+[node name="vent_2" type="CSGMesh3D" parent="shell" unique_id=1824886996]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.405, -0.12)
 operation = 2
 mesh = SubResource("BoxMesh_f515c")
 material = SubResource("StandardMaterial3D_tfiiq")
 
-[node name="vent_3" type="CSGMesh3D" parent="shell" unique_id=725113495]
+[node name="vent_3" type="CSGMesh3D" parent="shell" unique_id=895833784]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.405, -0.05)
 operation = 2
 mesh = SubResource("BoxMesh_mrcrh")
 material = SubResource("StandardMaterial3D_tfiiq")
 
-[node name="vent_4" type="CSGMesh3D" parent="shell" unique_id=1848388853]
+[node name="vent_4" type="CSGMesh3D" parent="shell" unique_id=1626366634]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.405, 0.02)
 operation = 2
 mesh = SubResource("BoxMesh_0qtlj")
 material = SubResource("StandardMaterial3D_tfiiq")
 
-[node name="back" type="CSGMesh3D" parent="." unique_id=891539394]
+[node name="back" type="CSGMesh3D" parent="." unique_id=1537400291]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.83, -0.4)
 mesh = SubResource("BoxMesh_4o15v")
 material = SubResource("StandardMaterial3D_tfiiq")
 
-[node name="tube" type="CSGMesh3D" parent="." unique_id=1412625685]
+[node name="tube" type="CSGMesh3D" parent="." unique_id=1426862086]
 transform = Transform3D(1, 0, 0, 0, -4.371139e-08, -1, 0, 1, -4.371139e-08, 0, 0.83, -0.62)
 mesh = SubResource("CylinderMesh_nn8ly")
 material = SubResource("StandardMaterial3D_tfiiq")
 
-[node name="knob_1" type="CSGMesh3D" parent="." unique_id=1576808977]
+[node name="knob_1" type="CSGMesh3D" parent="." unique_id=245957307]
 transform = Transform3D(1, 0, 0, 0, -4.371139e-08, -1, 0, 1, -4.371139e-08, 0.25, 0.32, 0.52)
 mesh = SubResource("CylinderMesh_pd5f7")
 material = SubResource("StandardMaterial3D_tfiiq")
 
-[node name="knob_2" type="CSGMesh3D" parent="." unique_id=1212469479]
+[node name="knob_2" type="CSGMesh3D" parent="." unique_id=1941788286]
 transform = Transform3D(1, 0, 0, 0, -4.371139e-08, -1, 0, 1, -4.371139e-08, 0.41, 0.32, 0.52)
 mesh = SubResource("CylinderMesh_n8abb")
 material = SubResource("StandardMaterial3D_tfiiq")
 
-[node name="power" type="CSGMesh3D" parent="." unique_id=1154441334]
+[node name="power" type="CSGMesh3D" parent="." unique_id=958536297]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.6, 0.32, 0.51)
 mesh = SubResource("BoxMesh_w088j")
 material = SubResource("StandardMaterial3D_tfiiq")

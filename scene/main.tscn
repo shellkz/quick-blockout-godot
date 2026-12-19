@@ -1,5 +1,7 @@
 [gd_scene format=3 uid="uid://qff3aoa4vu3k"]
 
+[ext_resource type="ArrayMesh" uid="uid://dsxwn27siyihv" path="res://scene/props/car/car.mesh" id="1_itxqv"]
+
 [node name="Node3D" type="Node3D" unique_id=765351053]
 
 [node name="Camera3D" type="Camera3D" parent="." unique_id=972055980]
@@ -7,3 +9,7 @@ transform = Transform3D(0.58528495, -0.24942616, 0.77151036, 0.09070853, 0.96567
 
 [node name="DirectionalLight3D" type="DirectionalLight3D" parent="." unique_id=1657125771]
 transform = Transform3D(0.49789596, 0.6649123, 0.55676836, 0.290404, -0.7327676, 0.61539996, 0.81716895, -0.14471741, -0.55793524, 5.502687, 0, 0)
+
+[node name="Car" type="MeshInstance3D" parent="." unique_id=1461067682]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.3932266, 0, -0.43873525)
+mesh = ExtResource("1_itxqv")

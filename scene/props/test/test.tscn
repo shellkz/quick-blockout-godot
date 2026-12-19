@@ -17,23 +17,23 @@ bottom_radius = 0.3
 height = 1.0
 radial_segments = 12
 
-[node name="cottage" type="CSGCombiner3D" unique_id=953877975]
+[node name="cottage" type="CSGCombiner3D" unique_id=1880657482]
 transform = Transform3D(0.8660254, 0, 0.5, 0, 1, 0, -0.5, 0, 0.8660254, 0, 0, 0)
 
-[node name="house" type="CSGCombiner3D" parent="." unique_id=1657611241]
+[node name="house" type="CSGCombiner3D" parent="." unique_id=995577957]
 
-[node name="body" type="CSGMesh3D" parent="house" unique_id=1227360502]
+[node name="body" type="CSGMesh3D" parent="house" unique_id=1967462873]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.5, 0)
 mesh = SubResource("BoxMesh_265ex")
 material = SubResource("StandardMaterial3D_t5mlm")
 
-[node name="door" type="CSGMesh3D" parent="house" unique_id=835295126]
+[node name="door" type="CSGMesh3D" parent="house" unique_id=1090859591]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.35, 0.5)
 operation = 2
 mesh = SubResource("BoxMesh_dyilp")
 material = SubResource("StandardMaterial3D_t5mlm")
 
-[node name="chimney" type="CSGMesh3D" parent="." unique_id=2001278565]
+[node name="chimney" type="CSGMesh3D" parent="." unique_id=993630131]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.5, 0)
 mesh = SubResource("CylinderMesh_4sugg")
 material = SubResource("StandardMaterial3D_t5mlm")
