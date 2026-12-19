@@ -2,11 +2,14 @@ extends RefCounted
 ## Converts a JSON model into a CSG node tree, and saves it as a scene or a baked mesh.
 ## On failure, error holds the location and the reason.
 
+const Frustum = preload("res://scripts/csg/frustum_mesh.gd")
 const Mirror = preload("res://scripts/csg/csg_mirror_3d.gd")
 
 const COMMON_FIELDS: Array[String] = ["type", "name", "position", "rotation"]
 const AXES: Array[String] = ["x", "y", "z"]
-const CYLINDER_SIDES := 12
+const DEFAULT_SEGMENTS := 12
+## Smallest radial_segments that CylinderMesh and SphereMesh accept.
+const MIN_SEGMENTS := 4
 const DEFAULT_COLOR := Color("#d9ccb8")
 
 var error := ""
@@ -23,8 +26,16 @@ var _nodes := {
 		"build": _build_box,
 	},
 	"cylinder": {
-		"validate": _check_fields.bind(["radius", "height"], ["material"]),
+		"validate": _check_cylinder,
 		"build": _build_cylinder,
+	},
+	"sphere": {
+		"validate": _check_fields.bind(["radius"], ["segments", "rings", "material"]),
+		"build": _build_sphere,
+	},
+	"frustum": {
+		"validate": _check_fields.bind(["bottom", "top", "height"], ["topOffset", "material"]),
+		"build": _build_frustum,
 	},
 	"group": {
 		"validate": _check_fields.bind(["nodes"], []),
@@ -174,13 +185,45 @@ func _build_box(data: Dictionary, location: String) -> CSGShape3D:
 	return _mesh_node(mesh, data, location)
 
 
+## Builds a cylinder, a cone or a prism, depending on the radii and segments.
 func _build_cylinder(data: Dictionary, location: String) -> CSGShape3D:
-	var radius := _to_positive(data["radius"], location + ".radius")
 	var mesh := CylinderMesh.new()
-	mesh.top_radius = radius
-	mesh.bottom_radius = radius
+	if data.has("radius"):
+		mesh.bottom_radius = _to_positive(data["radius"], location + ".radius")
+		mesh.top_radius = mesh.bottom_radius
+	else:
+		mesh.bottom_radius = _to_non_negative(data["bottomRadius"], location + ".bottomRadius")
+		mesh.top_radius = _to_non_negative(data["topRadius"], location + ".topRadius")
+		if mesh.bottom_radius == 0.0 and mesh.top_radius == 0.0:
+			_fail(location + ".topRadius", "不能和 bottomRadius 都是 0")
 	mesh.height = _to_positive(data["height"], location + ".height")
-	mesh.radial_segments = CYLINDER_SIDES
+	if data.get("segments") == 3:
+		_fail(location + ".segments", "至少是 4，三角柱請用 frustum，把 top 的其中一邊設成 0")
+	mesh.radial_segments = _to_count(data.get("segments", DEFAULT_SEGMENTS), MIN_SEGMENTS, location + ".segments")
+	return _mesh_node(mesh, data, location)
+
+
+func _build_sphere(data: Dictionary, location: String) -> CSGShape3D:
+	var mesh := SphereMesh.new()
+	mesh.radius = _to_positive(data["radius"], location + ".radius")
+	mesh.height = mesh.radius * 2.0
+	mesh.radial_segments = _to_count(data.get("segments", DEFAULT_SEGMENTS), MIN_SEGMENTS, location + ".segments")
+	var rings := _to_count(data.get("rings", maxi(mesh.radial_segments / 2, 2)), 2, location + ".rings")
+	# JSON counts the bands from pole to pole, Godot counts the edge loops between them.
+	mesh.rings = rings - 1
+	return _mesh_node(mesh, data, location)
+
+
+func _build_frustum(data: Dictionary, location: String) -> CSGShape3D:
+	var mesh := Frustum.new()
+	mesh.bottom = _to_vector2(data["bottom"], location + ".bottom")
+	if minf(mesh.bottom.x, mesh.bottom.y) <= 0.0:
+		_fail(location + ".bottom", "必須大於 0")
+	mesh.top = _to_vector2(data["top"], location + ".top")
+	if minf(mesh.top.x, mesh.top.y) < 0.0:
+		_fail(location + ".top", "不能小於 0")
+	mesh.height = _to_positive(data["height"], location + ".height")
+	mesh.top_offset = _to_vector2(data.get("topOffset", [0, 0]), location + ".topOffset")
 	return _mesh_node(mesh, data, location)
 
 
@@ -251,6 +294,16 @@ func _apply_common(node: Node3D, data: Dictionary, location: String) -> void:
 		node.rotation_degrees = _to_vector3(data["rotation"], location + ".rotation")
 
 
+## Checks the fields of a cylinder, which needs either radius or both bottomRadius and topRadius.
+func _check_cylinder(data: Dictionary, location: String) -> bool:
+	var has_radii := data.has("bottomRadius") or data.has("topRadius")
+	if has_radii and data.has("radius"):
+		_fail(location + ".radius", "不能和 bottomRadius、topRadius 一起寫")
+		return false
+	var radii := ["bottomRadius", "topRadius"] if has_radii else ["radius"]
+	return _check_fields(data, location, radii + ["height"], ["segments", "material"])
+
+
 ## Checks that data has every required field and no unknown ones.
 func _check_fields(data: Dictionary, location: String, required: Array, optional: Array) -> bool:
 	for key: String in data:
@@ -262,6 +315,13 @@ func _check_fields(data: Dictionary, location: String, required: Array, optional
 			_fail("%s.%s" % [location, key], "缺少必填欄位")
 			return false
 	return true
+
+
+func _to_vector2(value: Variant, location: String) -> Vector2:
+	if value is Array and value.size() == 2 and value.all(_is_number):
+		return Vector2(value[0], value[1])
+	_fail(location, "必須是兩個數字")
+	return Vector2.ZERO
 
 
 func _to_vector3(value: Variant, location: String) -> Vector3:
@@ -276,6 +336,20 @@ func _to_positive(value: Variant, location: String) -> float:
 		return value
 	_fail(location, "必須是大於 0 的數字")
 	return 0.0
+
+
+func _to_non_negative(value: Variant, location: String) -> float:
+	if _is_number(value) and value >= 0:
+		return value
+	_fail(location, "必須是數字，而且不能小於 0")
+	return 0.0
+
+
+func _to_count(value: Variant, minimum: int, location: String) -> int:
+	if _is_number(value) and value >= minimum and value == floorf(value):
+		return int(value)
+	_fail(location, "必須是整數，而且至少是 %d" % minimum)
+	return minimum
 
 
 func _is_number(value: Variant) -> bool:

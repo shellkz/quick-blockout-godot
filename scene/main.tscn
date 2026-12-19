@@ -1,10 +1,6 @@
 [gd_scene format=3 uid="uid://qff3aoa4vu3k"]
 
-[ext_resource type="PackedScene" uid="uid://duvsbx70yk1ya" path="res://scene/props/car/car_hi.tscn" id="1_itxqv"]
-
 [node name="Node3D" type="Node3D" unique_id=765351053]
-
-[node name="Node3D" parent="." unique_id=1511057206 instance=ExtResource("1_itxqv")]
 
 [node name="Camera3D" type="Camera3D" parent="." unique_id=972055980]
 transform = Transform3D(0.58528495, -0.24942616, 0.77151036, 0.09070853, 0.9656786, 0.24338642, -0.8057379, -0.072467834, 0.5878222, 2.905677, 1.7455926, 1.4989405)
