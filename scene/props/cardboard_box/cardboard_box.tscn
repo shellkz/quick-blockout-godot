@@ -1,0 +1,67 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/csg/csg_paint_3d.gd" id="1_ob2tr"]
+[ext_resource type="Script" path="res://scripts/csg/csg_mirror_3d.gd" id="2_be8xp"]
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_3cep6"]
+resource_name = "tape"
+albedo_color = Color(0.84705883, 0.78039217, 0.6039216, 1)
+uv1_triplanar = true
+texture_filter = 0
+
+[sub_resource type="BoxMesh" id="BoxMesh_yulma"]
+size = Vector3(0.6, 0.4, 0.45)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_b1xea"]
+resource_name = "cardboard"
+albedo_color = Color(0.6901961, 0.5411765, 0.35686275, 1)
+uv1_triplanar = true
+texture_filter = 0
+
+[sub_resource type="BoxMesh" id="BoxMesh_kvfm2"]
+size = Vector3(0.04, 0.035, 0.11)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_kcp32"]
+resource_name = "hole"
+albedo_color = Color(0.2901961, 0.21960784, 0.14901961, 1)
+uv1_triplanar = true
+texture_filter = 0
+
+[sub_resource type="BoxMesh" id="BoxMesh_ae1dg"]
+size = Vector3(0.7, 0.2, 0.07)
+
+[sub_resource type="BoxMesh" id="BoxMesh_3to66"]
+size = Vector3(0.7, 0.2, 0.07)
+
+[node name="cardboard_box" type="CSGCombiner3D" unique_id=1414653954]
+script = ExtResource("1_ob2tr")
+material = SubResource("StandardMaterial3D_3cep6")
+
+[node name="carton" type="CSGCombiner3D" parent="." unique_id=1007727177]
+
+[node name="box" type="CSGMesh3D" parent="carton" unique_id=183048668]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.2, 0)
+mesh = SubResource("BoxMesh_yulma")
+material = SubResource("StandardMaterial3D_b1xea")
+
+[node name="handle_holes" type="CSGCombiner3D" parent="carton" unique_id=803212128]
+operation = 2
+script = ExtResource("2_be8xp")
+
+[node name="hole" type="CSGMesh3D" parent="carton/handle_holes" unique_id=1981520746]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.3, 0.25, 0)
+mesh = SubResource("BoxMesh_kvfm2")
+material = SubResource("StandardMaterial3D_kcp32")
+
+[node name="tape_area" type="CSGCombiner3D" parent="." unique_id=695521359]
+operation = 2
+
+[node name="top" type="CSGMesh3D" parent="tape_area" unique_id=464005455]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.41, 0)
+mesh = SubResource("BoxMesh_ae1dg")
+material = SubResource("StandardMaterial3D_3cep6")
+
+[node name="bottom" type="CSGMesh3D" parent="tape_area" unique_id=89181398]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.01, 0)
+mesh = SubResource("BoxMesh_3to66")
+material = SubResource("StandardMaterial3D_3cep6")

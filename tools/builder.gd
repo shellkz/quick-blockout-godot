@@ -4,6 +4,7 @@ extends RefCounted
 
 const Frustum = preload("res://scripts/csg/frustum_mesh.gd")
 const Mirror = preload("res://scripts/csg/csg_mirror_3d.gd")
+const Paint = preload("res://scripts/csg/csg_paint_3d.gd")
 
 const COMMON_FIELDS: Array[String] = ["type", "name", "position", "rotation"]
 const AXES: Array[String] = ["x", "y", "z"]
@@ -48,6 +49,10 @@ var _nodes := {
 	"mirror": {
 		"validate": _check_fields.bind(["axes", "nodes"], []),
 		"build": _build_mirror,
+	},
+	"paint": {
+		"validate": _check_fields.bind(["body", "region", "material"], []),
+		"build": _build_paint,
 	},
 }
 
@@ -205,7 +210,7 @@ func _build_cylinder(data: Dictionary, location: String) -> CSGShape3D:
 		if mesh.bottom_radius == 0.0 and mesh.top_radius == 0.0:
 			_fail(location + ".topRadius", "不能和 bottomRadius 都是 0")
 	mesh.height = _to_length(data, location)
-	if data.get("segments") == 3:
+	if _is_number(data.get("segments")) and data["segments"] == 3:
 		_fail(location + ".segments", "至少是 4，三角柱請用 frustum，把 top 的其中一邊設成 0")
 	mesh.radial_segments = _to_count(data.get("segments", DEFAULT_SEGMENTS), MIN_SEGMENTS, location + ".segments")
 	return _mesh_node(mesh, data, location)
@@ -238,12 +243,7 @@ func _build_frustum(data: Dictionary, location: String) -> CSGShape3D:
 func _mesh_node(mesh: Mesh, data: Dictionary, location: String) -> CSGMesh3D:
 	var node := CSGMesh3D.new()
 	node.mesh = mesh
-	if not data.has("material"):
-		node.material = _default_material
-	elif _materials.has(data["material"]):
-		node.material = _materials[data["material"]]
-	else:
-		_fail(location + ".material", "materials 裡沒有這個名字：%s" % [data["material"]])
+	node.material = _to_material(data["material"], location + ".material") if data.has("material") else _default_material
 	return node
 
 
@@ -273,6 +273,30 @@ func _build_mirror(data: Dictionary, location: String) -> CSGShape3D:
 	mirror.axes = _to_axis_flags(data["axes"], location + ".axes")
 	_add_nodes(mirror, data["nodes"], location + ".nodes", CSGShape3D.OPERATION_UNION)
 	return mirror
+
+
+## Builds a CSGPaint3D that changes the material of body inside region.
+func _build_paint(data: Dictionary, location: String) -> CSGShape3D:
+	var paint := Paint.new()
+	paint.material = _to_material(data["material"], location + ".material")
+	for key: String in ["body", "region"]:
+		var shape := _build_node(data[key], "%s.%s" % [location, key])
+		if shape == null:
+			return paint
+		paint.add_child(shape, true)
+		if key == "region":
+			shape.operation = CSGShape3D.OPERATION_SUBTRACTION
+			# Rounding can leave tiny faces of the region on the surface, so hide them in the paint.
+			_set_material(shape, paint.material)
+	return paint
+
+
+## Sets the material of node and all its descendants.
+func _set_material(node: Node, material: Material) -> void:
+	if "material" in node:
+		node.set("material", material)
+	for child in node.get_children():
+		_set_material(child, material)
 
 
 ## Converts axis names to CSGMirror3D.axes flags, such as ["x", "z"] to 5.
@@ -359,6 +383,14 @@ func _check_fields(data: Dictionary, location: String, required: Array, optional
 			_fail("%s.%s" % [location, key], "缺少必填欄位")
 			return false
 	return true
+
+
+## Returns the material with the given name from the JSON materials list.
+func _to_material(value: Variant, location: String) -> Material:
+	if _materials.has(value):
+		return _materials[value]
+	_fail(location, "materials 裡沒有這個名字：%s" % [value])
+	return null
 
 
 func _to_vector2(value: Variant, location: String) -> Vector2:

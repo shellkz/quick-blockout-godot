@@ -6,7 +6,8 @@
 [ext_resource type="Texture2D" uid="uid://dujfdh1gtvohk" path="res://assets/PSX_Textures_Vol2/C_soft/walls/Plaster006.png" id="3_0ha60"]
 [ext_resource type="Texture2D" uid="uid://nn8cjm1oey0k" path="res://assets/PSX_Textures_Vol2/D_murky/wood-extra/PaintedWood009C.png" id="4_4j5ol"]
 [ext_resource type="BoxMesh" uid="uid://b3off3xmlhiiv" path="res://assets/PSX_Textures_Vol2/materials/wood_plank.tres" id="4_brvut"]
-[ext_resource type="ArrayMesh" path="res://scene/props/fence/fence.mesh" id="7_p1hux"]
+[ext_resource type="ArrayMesh" uid="uid://bqnwean3daoto" path="res://scene/props/fence/fence.mesh" id="7_p1hux"]
+[ext_resource type="ArrayMesh" uid="uid://c4s7vvdcaly6" path="res://scene/props/cardboard_box/cardboard_box.mesh" id="8_of57s"]
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_4j5ol"]
 shader = ExtResource("1_4j5ol")
@@ -27,6 +28,8 @@ ambient_light_color = Color(0.3354, 0.43, 0.3937367, 1)
 ambient_light_sky_contribution = 0.5
 tonemap_exposure = 0.87
 ssao_enabled = true
+ssao_radius = 0.5
+ssao_intensity = 4.79
 fog_enabled = true
 fog_density = 0.014
 fog_sky_affect = 0.436
@@ -137,21 +140,25 @@ transform = Transform3D(4.4703484e-08, 0, 0.99999994, 0, 1, 0, -0.99999994, 0, 4
 mesh = ExtResource("4_brvut")
 
 [node name="Fence" type="MeshInstance3D" parent="." unique_id=361351825]
-transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, -2.8059509, 0, -9.142747)
+transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, -2.8059509, 0.06225139, -9.142747)
 mesh = ExtResource("7_p1hux")
 
 [node name="Fence2" type="MeshInstance3D" parent="." unique_id=412887011]
-transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, -2.8059506, 0, -5.783247)
+transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, -2.8059506, 0.06225139, -5.783247)
 mesh = ExtResource("7_p1hux")
 
 [node name="Fence3" type="MeshInstance3D" parent="." unique_id=1866687568]
-transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, -2.8059504, 0, -2.391602)
+transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, -2.8059504, 0.06225139, -2.391602)
 mesh = ExtResource("7_p1hux")
 
 [node name="Fence4" type="MeshInstance3D" parent="." unique_id=1330510817]
-transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, -2.8059502, 0, 0.9303942)
+transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, -2.8059502, 0.06225139, 0.9303942)
 mesh = ExtResource("7_p1hux")
 
 [node name="Fence5" type="MeshInstance3D" parent="." unique_id=1982973087]
-transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, -2.80595, 0, 4.3958726)
+transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, -2.80595, 0.06225139, 4.3958726)
 mesh = ExtResource("7_p1hux")
+
+[node name="CardboardBox" type="MeshInstance3D" parent="." unique_id=2029206824]
+transform = Transform3D(0.8660254, 0, -0.5, 0, 1, 0, 0.5, 0, 0.8660254, -1.295415, 1.3832345, -2.163803)
+mesh = ExtResource("8_of57s")
