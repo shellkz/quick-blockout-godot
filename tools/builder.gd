@@ -117,11 +117,12 @@ func _new_material(material_name: String, color: Color) -> StandardMaterial3D:
 	return material
 
 
-func save_scene(csg_root: CSGShape3D, path: String) -> bool:
+## Saves scene_root and its descendants as a scene.
+func save_scene(scene_root: Node, path: String) -> bool:
 	error = ""
-	_set_owner(csg_root, csg_root)
+	_set_owner(scene_root, scene_root)
 	var scene := PackedScene.new()
-	var result := scene.pack(csg_root)
+	var result := scene.pack(scene_root)
 	if result != OK:
 		_fail(path, "無法打包場景，%s" % error_string(result))
 		return false
@@ -129,7 +130,8 @@ func save_scene(csg_root: CSGShape3D, path: String) -> bool:
 
 
 ## Computes the CSG tree and returns it as a mesh, or null on failure.
-## Each surface is named after its material.
+## Each surface is named after its material. The surfaces follow the order of the JSON materials
+## list, and the default material comes last.
 func bake_mesh(scene_tree: SceneTree, csg_root: CSGShape3D) -> ArrayMesh:
 	error = ""
 	# Wrap the tree in an identity combiner: baking drops the transform of the topmost node.
@@ -144,14 +146,31 @@ func bake_mesh(scene_tree: SceneTree, csg_root: CSGShape3D) -> ArrayMesh:
 	if mesh == null or mesh.get_surface_count() == 0:
 		_fail("solid", "算出來的形狀是空的")
 		return null
+	return _sort_surfaces(mesh)
+
+
+func _sort_surfaces(mesh: ArrayMesh) -> ArrayMesh:
+	var surfaces := {}
 	for surface in mesh.get_surface_count():
-		mesh.surface_set_name(surface, mesh.surface_get_material(surface).resource_name)
-	return mesh
+		surfaces[mesh.surface_get_material(surface)] = surface
+	var sorted := ArrayMesh.new()
+	for material: Material in _materials.values() + [_default_material]:
+		if not surfaces.has(material):
+			continue
+		sorted.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, mesh.surface_get_arrays(surfaces[material]))
+		var last := sorted.get_surface_count() - 1
+		sorted.surface_set_material(last, material)
+		sorted.surface_set_name(last, material.resource_name)
+	return sorted
 
 
+## Saves the mesh. Scenes that are saved afterwards refer to it by its path.
 func save_mesh(mesh: ArrayMesh, path: String) -> bool:
 	error = ""
-	return _save(mesh, path)
+	if not _save(mesh, path):
+		return false
+	mesh.take_over_path(path)
+	return true
 
 
 func _save(resource: Resource, path: String) -> bool:

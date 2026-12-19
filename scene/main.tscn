@@ -2,12 +2,11 @@
 
 [ext_resource type="Shader" uid="uid://cefr576amsshm" path="res://scripts/post_effect/post_effect.gdshader" id="1_4j5ol"]
 [ext_resource type="Texture2D" uid="uid://dpanftem5ffd3" path="res://assets/PSX_Textures_Vol2/E_chunky/walls/PaintedPlaster008.png" id="1_brvut"]
-[ext_resource type="ArrayMesh" uid="uid://didmh1ug6yrkm" path="res://scene/props/car/car.mesh" id="1_itxqv"]
 [ext_resource type="Texture2D" uid="uid://dujfdh1gtvohk" path="res://assets/PSX_Textures_Vol2/C_soft/walls/Plaster006.png" id="3_0ha60"]
 [ext_resource type="Texture2D" uid="uid://nn8cjm1oey0k" path="res://assets/PSX_Textures_Vol2/D_murky/wood-extra/PaintedWood009C.png" id="4_4j5ol"]
 [ext_resource type="BoxMesh" uid="uid://b3off3xmlhiiv" path="res://assets/PSX_Textures_Vol2/materials/wood_plank.tres" id="4_brvut"]
-[ext_resource type="ArrayMesh" uid="uid://bqnwean3daoto" path="res://scene/props/fence/fence.mesh" id="7_p1hux"]
-[ext_resource type="ArrayMesh" uid="uid://c4s7vvdcaly6" path="res://scene/props/cardboard_box/cardboard_box.mesh" id="8_of57s"]
+[ext_resource type="PackedScene" uid="uid://cse5x2ynf4p5o" path="res://scene/props/cardboard_box/cardboard_box.tscn" id="6_4j5ol"]
+[ext_resource type="PackedScene" path="res://scene/props/car/car.tscn" id="7_p1hux"]
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_4j5ol"]
 shader = ExtResource("1_4j5ol")
@@ -85,8 +84,9 @@ mouse_filter = 2
 environment = SubResource("Environment_brvut")
 
 [node name="Camera3D" type="Camera3D" parent="." unique_id=972055980]
-transform = Transform3D(0.6163348, -0.38370305, 0.6876797, 0, 0.8732616, 0.48725173, -0.7874842, -0.3003102, 0.5382215, 2.668747, 3.0004349, 1.3886185)
+transform = Transform3D(0.6163348, -0.38370305, 0.6876797, 0, 0.8732616, 0.48725173, -0.7874842, -0.3003102, 0.5382215, 2.1723719, 2.3850741, 0.8789943)
 fov = 55.0
+size = 10.146
 
 [node name="DirectionalLight3D" type="DirectionalLight3D" parent="." unique_id=1657125771]
 transform = Transform3D(-0.62796307, 0.47913426, -0.6132639, 0, 0.78801066, 0.61566144, 0.77824306, 0.38661265, -0.49484167, 5.502687, 0, 0)
@@ -119,10 +119,6 @@ spot_angle = 29.51
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -3.2812223, 0, -4.126234)
 mesh = SubResource("PlaneMesh_itxqv")
 
-[node name="Car" type="MeshInstance3D" parent="." unique_id=1550019044]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.3179903, 0, -1.6756964)
-mesh = ExtResource("1_itxqv")
-
 [node name="MeshInstance3D" type="MeshInstance3D" parent="." unique_id=309701648]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -3.9057646, -0.14202881, -2.0872803)
 mesh = SubResource("BoxMesh_umvgn")
@@ -139,26 +135,8 @@ mesh = SubResource("BoxMesh_0ha60")
 transform = Transform3D(4.4703484e-08, 0, 0.99999994, 0, 1, 0, -0.99999994, 0, 4.4703484e-08, -6.6054626, 1.639679, -18.992441)
 mesh = ExtResource("4_brvut")
 
-[node name="Fence" type="MeshInstance3D" parent="." unique_id=361351825]
-transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, -2.8059509, 0.06225139, -9.142747)
-mesh = ExtResource("7_p1hux")
+[node name="cardboard_box" parent="." unique_id=610155295 instance=ExtResource("6_4j5ol")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -4.221938, 0.34411573, -2.247262)
 
-[node name="Fence2" type="MeshInstance3D" parent="." unique_id=412887011]
-transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, -2.8059506, 0.06225139, -5.783247)
-mesh = ExtResource("7_p1hux")
-
-[node name="Fence3" type="MeshInstance3D" parent="." unique_id=1866687568]
-transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, -2.8059504, 0.06225139, -2.391602)
-mesh = ExtResource("7_p1hux")
-
-[node name="Fence4" type="MeshInstance3D" parent="." unique_id=1330510817]
-transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, -2.8059502, 0.06225139, 0.9303942)
-mesh = ExtResource("7_p1hux")
-
-[node name="Fence5" type="MeshInstance3D" parent="." unique_id=1982973087]
-transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, -2.80595, 0.06225139, 4.3958726)
-mesh = ExtResource("7_p1hux")
-
-[node name="CardboardBox" type="MeshInstance3D" parent="." unique_id=2029206824]
-transform = Transform3D(0.8660254, 0, -0.5, 0, 1, 0, 0.5, 0, 0.8660254, -1.295415, 1.3832345, -2.163803)
-mesh = ExtResource("8_of57s")
+[node name="car" parent="." unique_id=1390382099 instance=ExtResource("7_p1hux")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.3904049, -0.052452087, -1.694673)
