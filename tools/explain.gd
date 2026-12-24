@@ -8,13 +8,18 @@ const EXAMPLE_PATH := "res://tools/examples/stool.json"
 const INTRO := """quick-blockout: turns a JSON model made of simple shapes into a Godot mesh and scene.
 
 USAGE
-  quick-blockout <absolute path of the JSON>   build the model
-  quick-blockout explain                       print this text
+  quick-blockout <absolute path of the JSON>             build the model
+  quick-blockout <absolute path of the JSON> --preview   build it and render a preview image
+  quick-blockout explain                                 print this text
 
 Writes next to the JSON:
-  <file name>.mesh   the baked mesh, overwritten every time
-  <file name>.tscn   a MeshInstance3D that uses the mesh; kept if it exists, so the user's settings stay
-Exit code: 0 success, 1 invalid model or file error, 2 wrong command.
+  <file name>.mesh          the baked mesh, overwritten every time
+  <file name>.tscn          a MeshInstance3D that uses the mesh; kept if it exists, so the user's settings stay
+  <file name>_preview.png   with --preview: four orthographic views over a ground grid (y = 0):
+                            two from above at 45 degrees, then the front (from +z) and the side (from +x).
+                            The label of each view gives the grid spacing. Look at it to check that
+                            parts touch, face the right way and have the right proportions.
+Exit code: 0 success, 1 invalid model or file error, 2 wrong command, 3 built but the preview failed.
 An error starts with where it is in the JSON, for example "solid.nodes[1].size: must be 3 numbers".
 Fix that spot and build again.
 

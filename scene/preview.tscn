@@ -1,0 +1,50 @@
+[gd_scene format=3 uid="uid://cwpmf0ypjo2up"]
+
+[ext_resource type="Script" uid="uid://cdfdcjnv6sbhv" path="res://tools/preview.gd" id="1_op0cd"]
+
+[sub_resource type="Environment" id="Environment_fiak8"]
+background_mode = 1
+background_color = Color(0.8, 0.82, 0.84, 1)
+ambient_light_source = 2
+ambient_light_color = Color(0.55, 0.55, 0.55, 1)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_gcnsq"]
+shading_mode = 0
+albedo_color = Color(0.5, 0.52, 0.55, 1)
+
+[node name="Preview" type="SubViewport" unique_id=712899742 node_paths=PackedStringArray("model", "grid", "camera", "label")]
+own_world_3d = true
+msaa_3d = 2
+render_target_update_mode = 4
+script = ExtResource("1_op0cd")
+model = NodePath("Model")
+grid = NodePath("Grid")
+camera = NodePath("Camera")
+label = NodePath("Label")
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="." unique_id=1898459576]
+environment = SubResource("Environment_fiak8")
+
+[node name="KeyLight" type="DirectionalLight3D" parent="." unique_id=182902608]
+transform = Transform3D(0.81915206, -0.46984634, 0.32898995, 0, 0.57357645, 0.81915206, -0.57357645, -0.6710101, 0.46984634, 0, 0, 0)
+
+[node name="FillLight" type="DirectionalLight3D" parent="." unique_id=696689220]
+transform = Transform3D(-0.81915206, 0.2867882, -0.49673173, 0, 0.8660254, 0.5, 0.5735764, 0.40957603, -0.7094065, 0, 0, 0)
+light_energy = 0.4
+
+[node name="Model" type="MeshInstance3D" parent="." unique_id=360566794]
+
+[node name="Grid" type="MeshInstance3D" parent="." unique_id=244588602]
+material_override = SubResource("StandardMaterial3D_gcnsq")
+
+[node name="Camera" type="Camera3D" parent="." unique_id=1894081839]
+projection = 1
+current = true
+
+[node name="Label" type="Label" parent="." unique_id=844322320]
+offset_left = 10.0
+offset_top = 6.0
+offset_right = 10.0
+offset_bottom = 6.0
+theme_override_colors/font_color = Color(0.3, 0.3, 0.32, 1)
+theme_override_font_sizes/font_size = 18
