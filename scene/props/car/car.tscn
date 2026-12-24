@@ -1,6 +1,0 @@
-[gd_scene format=3]
-
-[ext_resource type="ArrayMesh" path="res://scene/props/car/car.mesh" id="1_hk25i"]
-
-[node name="car" type="MeshInstance3D" unique_id=1390382099]
-mesh = ExtResource("1_hk25i")
