@@ -1,5 +1,6 @@
 class_name QuickBlockoutCli extends SceneTree
-## Usage: godot --headless --path . --script res://tools/build.gd -- <absolute json path> [--csg]
+## Usage: quick-blockout <absolute json path>
+## In this repo: godot --headless --path . --script res://tools/build.gd <absolute json path> [--csg]
 ## Builds a JSON model into files next to it:
 ## - .mesh: the baked mesh, always overwritten.
 ## - .tscn: a MeshInstance3D that uses the mesh, only created if it does not exist.
@@ -10,7 +11,20 @@ const Builder = preload("res://tools/builder.gd")
 
 
 func _initialize() -> void:
-	quit(await _run(OS.get_cmdline_user_args()))
+	quit(await _run(_user_args(OS.get_cmdline_args())))
+
+
+## Returns args without --script and its path.
+func _user_args(args: PackedStringArray) -> PackedStringArray:
+	var result := PackedStringArray()
+	var i := 0
+	while i < args.size():
+		if args[i] == "--script" or args[i] == "-s":
+			i += 2
+			continue
+		result.append(args[i])
+		i += 1
+	return result
 
 
 func _run(args: PackedStringArray) -> int:
@@ -25,7 +39,7 @@ func _run(args: PackedStringArray) -> int:
 		else:
 			paths.append(arg)
 	if paths.size() != 1:
-		printerr("用法：godot --headless --path . --script res://tools/build.gd -- <json 的絕對路徑> [--csg]")
+		printerr("用法：quick-blockout <json 的絕對路徑>")
 		return 2
 
 	var json_path := paths[0].replace("\\", "/")
