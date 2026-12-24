@@ -1,0 +1,27 @@
+{
+  "materials": {
+    "wood": {"color": "#8a5a36"},
+    "metal": {"color": "#6b6b6b"},
+    "cushion": {"color": "#aa3333"}
+  },
+  "solid": {
+    "name": "stool", "type": "group", "nodes": [
+      {
+        "name": "legs", "type": "mirror", "axes": ["x", "z"], "nodes": [
+          {"name": "leg", "type": "box", "size": [0.05, 0.04], "from": [0.16, 0, 0.16], "to": [0.13, 0.46, 0.13], "material": "wood"}
+        ]
+      },
+      {
+        "name": "ring", "type": "subtract", "position": [0, 0.2, 0], "nodes": [
+          {"name": "outer", "type": "cylinder", "radius": 0.23, "height": 0.02, "segments": 24, "material": "metal"},
+          {"name": "hole", "type": "cylinder", "radius": 0.19, "height": 0.1, "segments": 24, "material": "metal"}
+        ]
+      },
+      {
+        "name": "seat", "type": "paint", "material": "cushion",
+        "body": {"name": "board", "type": "cylinder", "radius": 0.2, "height": 0.04, "segments": 24, "position": [0, 0.47, 0], "material": "wood"},
+        "region": {"name": "cushion_area", "type": "cylinder", "radius": 0.16, "height": 0.05, "segments": 24, "position": [0, 0.5, 0]}
+      }
+    ]
+  }
+}

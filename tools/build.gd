@@ -1,5 +1,5 @@
 class_name QuickBlockoutCli extends SceneTree
-## Usage: quick-blockout <absolute json path>
+## Usage: quick-blockout <absolute json path>, or quick-blockout explain
 ## In this repo: godot --headless --path . --script res://tools/build.gd <absolute json path> [--csg]
 ## Builds a JSON model into files next to it:
 ## - .mesh: the baked mesh, always overwritten.
@@ -8,6 +8,7 @@ class_name QuickBlockoutCli extends SceneTree
 ## Exit codes: 0 success, 1 invalid model or I/O failure, 2 wrong usage.
 
 const Builder = preload("res://tools/builder.gd")
+const Explain = preload("res://tools/explain.gd")
 
 
 func _initialize() -> void:
@@ -28,23 +29,26 @@ func _user_args(args: PackedStringArray) -> PackedStringArray:
 
 
 func _run(args: PackedStringArray) -> int:
+	if args == PackedStringArray(["explain"]):
+		print(Explain.text())
+		return 0
 	var paths: Array[String] = []
 	var with_csg := false
 	for arg in args:
 		if arg == "--csg":
 			with_csg = true
 		elif arg.begins_with("--"):
-			printerr("不認得的選項：%s" % arg)
+			printerr("unknown option: %s" % arg)
 			return 2
 		else:
 			paths.append(arg)
 	if paths.size() != 1:
-		printerr("用法：quick-blockout <json 的絕對路徑>")
+		printerr("usage: quick-blockout <absolute path of the JSON>\nformat help: quick-blockout explain")
 		return 2
 
 	var json_path := paths[0].replace("\\", "/")
 	if not _is_os_absolute(json_path):
-		printerr("JSON 路徑必須是絕對路徑，例如 C:/Game/props/car/car.json：%s" % paths[0])
+		printerr("the JSON path must be absolute, such as C:/Game/props/car/car.json: %s" % paths[0])
 		return 2
 
 	var builder := Builder.new()
@@ -72,21 +76,21 @@ func _build(builder: Builder, json_path: String, with_csg: bool) -> bool:
 		if not builder.save_scene(csg_root, base_path + "_csg.tscn"):
 			csg_root.free()
 			return false
-		print("已寫入 %s_csg.tscn" % base_path)
+		print("wrote %s_csg.tscn" % base_path)
 
 	var mesh: ArrayMesh = await builder.bake_mesh(self, csg_root)
 	csg_root.free()
 	if mesh == null or not builder.save_resource(mesh, base_path + ".mesh"):
 		return false
-	print("已寫入 %s.mesh" % base_path)
+	print("wrote %s.mesh" % base_path)
 
 	var scene_path := base_path + ".tscn"
 	if FileAccess.file_exists(scene_path):
-		print("已存在，保留不動 %s" % scene_path)
+		print("kept the existing %s" % scene_path)
 		return true
 	var scene := builder.build_scene(model_name, base_path.get_file() + ".mesh")
 	var scene_saved := builder.save_scene(scene, scene_path)
 	scene.free()
 	if scene_saved:
-		print("已寫入 %s" % scene_path)
+		print("wrote %s" % scene_path)
 	return scene_saved

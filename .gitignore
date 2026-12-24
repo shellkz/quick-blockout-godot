@@ -6,6 +6,9 @@
 /build/
 /export/
 
+# Local test models
+/scratch/
+
 # IDE setting
 .vscode/
 .idea/

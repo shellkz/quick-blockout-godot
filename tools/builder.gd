@@ -6,55 +6,166 @@ const Frustum = preload("res://scripts/csg/frustum_mesh.gd")
 const Mirror = preload("res://scripts/csg/csg_mirror_3d.gd")
 const Paint = preload("res://scripts/csg/csg_paint_3d.gd")
 
-const COMMON_FIELDS: Array[String] = ["type", "name", "position", "rotation"]
 const AXES: Array[String] = ["x", "y", "z"]
 const DEFAULT_SEGMENTS := 12
 ## Smallest radial_segments that CylinderMesh and SphereMesh accept.
 const MIN_SEGMENTS := 4
 const DEFAULT_COLOR := Color("#d9ccb8")
 
+## A field definition has:
+## - type: a key of types.
+## - required: true if the field must be written. Default false.
+## - min: the smallest allowed number. above: the allowed numbers must be more than this.
+## - default: the default value for explain, a number or a text.
+## - description: text for explain.
+
+const TYPE_FIELD := {"type": "text", "required": true, "description": "Node type"}
+const NAME_FIELD := {"type": "text", "default": "the type", "description": "Name of the Godot node; repeated names under one parent get a number"}
+## Fields of every node.
+const COMMON_FIELDS := {
+	"type": TYPE_FIELD,
+	"name": NAME_FIELD,
+	"position": {"type": "vec3", "default": "[0, 0, 0]", "description": "Position of the center, relative to the parent's origin"},
+	"rotation": {"type": "vec3", "default": "[0, 0, 0]", "description": "Angles in degrees, see ROTATION"},
+}
+## Fields of every node placed by from and to, instead of COMMON_FIELDS.
+const SPAN_COMMON_FIELDS := {
+	"type": TYPE_FIELD,
+	"name": NAME_FIELD,
+	"from": {"type": "vec3", "required": true, "description": "Center of the bottom end"},
+	"to": {"type": "vec3", "required": true, "description": "Center of the top end, not the same point as from"},
+}
+## Fields of each entry in the materials of the file.
+const MATERIAL_FIELDS := {
+	"color": {"type": "color", "required": true, "description": "Color"},
+}
+const SHAPE_MATERIAL := {"type": "material", "description": "Material; without it, the default beige"}
+const SEGMENTS := {"type": "count", "min": MIN_SEGMENTS, "default": DEFAULT_SEGMENTS, "description": "Number of sides around"}
+const HEIGHT := {"type": "number", "required": true, "above": 0, "description": "Height along y"}
+const RADIUS := {"type": "number", "above": 0, "description": "Radius"}
+const BOTTOM_RADIUS := {"type": "number", "min": 0, "description": "Radius of the bottom (-y)"}
+const TOP_RADIUS := {"type": "number", "min": 0, "description": "Radius of the top (+y)"}
+const BOTTOM := {"type": "vec2", "required": true, "above": 0, "description": "[width, depth] of the bottom"}
+const TOP := {"type": "vec2", "required": true, "min": 0, "description": "[width, depth] of the top"}
+
 var error := ""
 
-var _materials := {}
-var _default_material := _new_material("default", DEFAULT_COLOR)
+## Value types of fields.
+## check(value, field) -> String: returns the reason value is invalid, or "" if it is valid.
+var types := {
+	"number": {"description": "a number", "check": _check_number},
+	"count": {"description": "a whole number", "check": _check_count},
+	"vec2": {"description": "an array of 2 numbers", "check": _check_vector.bind(2)},
+	"vec3": {"description": "an array of 3 numbers [x, y, z]", "check": _check_vector.bind(3)},
+	"text": {"description": "a non-empty string", "check": _check_text},
+	"color": {"description": "\"#rrggbb\"", "check": _check_color},
+	"material": {"description": "a name in materials", "check": _check_material},
+	"axes": {"description": "an array of \"x\", \"y\", \"z\", not empty, no repeats", "check": _check_axes},
+	"node": {"description": "a node", "check": _check_object},
+	"nodes": {"description": "a non-empty array of nodes", "check": _check_nodes},
+}
 
-## Definition of each node type.
-## validate(data, location) -> bool: checks the fields.
-## build(data, location) -> CSGShape3D: creates the node, without the common fields.
-var _nodes := {
+## Definition of each node type:
+## - description: text for explain.
+## - fields: the fields of this type, besides COMMON_FIELDS.
+## - span_fields: the fields of this type when from and to place it, besides SPAN_COMMON_FIELDS.
+##   Without it, from and to cannot place this type.
+## - check(data, location) -> bool: checks rules between fields. Optional.
+## - build(data, location) -> CSGShape3D: creates the node, without the common fields.
+var nodes := {
 	"box": {
-		"validate": _check_shape.bind(["size"], ["material"], []),
+		"description": "A box, centered on its origin.",
+		"fields": {
+			"size": {"type": "vec3", "required": true, "above": 0, "description": "Lengths along x, y, z"},
+			"material": SHAPE_MATERIAL,
+		},
+		"span_fields": {
+			"size": {"type": "vec2", "required": true, "above": 0, "description": "[width, thickness]; from and to give the length"},
+			"material": SHAPE_MATERIAL,
+		},
 		"build": _build_box,
 	},
 	"cylinder": {
-		"validate": _check_cylinder,
+		"description": "A cylinder standing along y, centered on its origin. Give either radius, or both bottomRadius and topRadius: different radii make a tapered cylinder, a radius of 0 makes a cone. Few segments make a prism (6 = hexagonal); for a triangular prism, use frustum.",
+		"fields": {
+			"radius": RADIUS,
+			"bottomRadius": BOTTOM_RADIUS,
+			"topRadius": TOP_RADIUS,
+			"height": HEIGHT,
+			"segments": SEGMENTS,
+			"material": SHAPE_MATERIAL,
+		},
+		"span_fields": {
+			"radius": RADIUS,
+			"bottomRadius": BOTTOM_RADIUS,
+			"topRadius": TOP_RADIUS,
+			"segments": SEGMENTS,
+			"material": SHAPE_MATERIAL,
+		},
+		"check": _check_cylinder,
 		"build": _build_cylinder,
 	},
 	"sphere": {
-		"validate": _check_fields.bind(["radius"], ["segments", "rings", "material"]),
+		"description": "A sphere, centered on its origin. Its bottom is a point: on the ground, its center y is radius.",
+		"fields": {
+			"radius": {"type": "number", "required": true, "above": 0, "description": "Radius"},
+			"segments": SEGMENTS,
+			"rings": {"type": "count", "min": 2, "default": "half of segments", "description": "Number of bands from pole to pole"},
+			"material": SHAPE_MATERIAL,
+		},
 		"build": _build_sphere,
 	},
 	"frustum": {
-		"validate": _check_shape.bind(["bottom", "top"], ["topOffset", "material"], ["height"]),
+		"description": "A box whose top can differ in size, centered on its origin. Widths along x, depths along z. top [w, 0] makes a gable roof, [0, 0] a pyramid.",
+		"fields": {
+			"bottom": BOTTOM,
+			"top": TOP,
+			"height": HEIGHT,
+			"topOffset": {"type": "vec2", "default": "[0, 0]", "description": "[x, z] shift of the top's center, for ramps and single-slope roofs"},
+			"material": SHAPE_MATERIAL,
+		},
+		"span_fields": {
+			"bottom": BOTTOM,
+			"top": TOP,
+			"material": SHAPE_MATERIAL,
+		},
 		"build": _build_frustum,
 	},
 	"group": {
-		"validate": _check_fields.bind(["nodes"], []),
+		"description": "The union of its children, moved and rotated as one piece. Child coordinates are relative to the group's origin.",
+		"fields": {
+			"nodes": {"type": "nodes", "required": true, "description": "Children"},
+		},
 		"build": _build_combiner.bind(CSGShape3D.OPERATION_UNION),
 	},
 	"subtract": {
-		"validate": _check_fields.bind(["nodes"], []),
+		"description": "The first child minus all the others. If the body is made of several shapes, wrap them in a group first, or the second shape is cut away too. Cut faces take the cutter's material.",
+		"fields": {
+			"nodes": {"type": "nodes", "required": true, "description": "The body, then the shapes to cut away"},
+		},
 		"build": _build_combiner.bind(CSGShape3D.OPERATION_SUBTRACTION),
 	},
 	"mirror": {
-		"validate": _check_fields.bind(["axes", "nodes"], []),
+		"description": "Its children plus a mirrored copy for each axis. \"x\" mirrors across the plane x = 0 (left and right); [\"x\", \"z\"] makes four copies. The plane goes through the origin of the space the mirror is in. Write one side only (for example x > 0), and keep parts that cross the plane outside the mirror.",
+		"fields": {
+			"axes": {"type": "axes", "required": true, "description": "Axes to mirror across"},
+			"nodes": {"type": "nodes", "required": true, "description": "Children to mirror"},
+		},
 		"build": _build_mirror,
 	},
 	"paint": {
-		"validate": _check_fields.bind(["body", "region", "material"], []),
+		"description": "Changes the part of body inside region to material; the shape stays the same. For windows, lights, stripes and tape. region should stick out a little past the surface of body; to paint several areas, make region a group.",
+		"fields": {
+			"body": {"type": "node", "required": true, "description": "The shape to paint"},
+			"region": {"type": "node", "required": true, "description": "The area to paint; not added to the model, and its shapes need no material"},
+			"material": {"type": "material", "required": true, "description": "The paint material"},
+		},
 		"build": _build_paint,
 	},
 }
+
+var _materials := {}
+var _default_material := _new_material("default", DEFAULT_COLOR)
 
 
 ## Reads a JSON file and returns its CSG node tree, or null on failure. The caller frees the tree.
@@ -62,19 +173,19 @@ func build_csg(json_path: String) -> CSGShape3D:
 	error = ""
 	var file := FileAccess.open(json_path, FileAccess.READ)
 	if file == null:
-		_fail(json_path, "無法讀取，%s" % error_string(FileAccess.get_open_error()))
+		_fail(json_path, "cannot read, %s" % error_string(FileAccess.get_open_error()))
 		return null
 
 	var json := JSON.new()
 	if json.parse(file.get_as_text()) != OK:
-		_fail(json_path, "JSON 第 %d 行有錯，%s" % [json.get_error_line(), json.get_error_message()])
+		_fail(json_path, "invalid JSON at line %d, %s" % [json.get_error_line(), json.get_error_message()])
 		return null
 	if json.data is not Dictionary or not json.data.has("solid"):
-		_fail(json_path, "最外層必須是物件，而且要有 solid")
+		_fail(json_path, "the top level must be an object with solid")
 		return null
 	for key: String in json.data:
 		if key not in ["materials", "solid"]:
-			_fail(key, "不認得的欄位")
+			_fail(key, "unknown field")
 			return null
 	if not _build_materials(json.data.get("materials", {})):
 		return null
@@ -85,26 +196,17 @@ func build_csg(json_path: String) -> CSGShape3D:
 func _build_materials(value: Variant) -> bool:
 	_materials = {}
 	if value is not Dictionary:
-		_fail("materials", "必須是物件")
+		_fail("materials", "must be an object")
 		return false
 	for material_name: String in value:
 		var location := "materials.%s" % material_name
 		var definition: Variant = value[material_name]
 		if definition is not Dictionary:
-			_fail(location, "必須是物件")
+			_fail(location, "must be an object")
 			return false
-		for key: String in definition:
-			if key != "color":
-				_fail("%s.%s" % [location, key], "不認得的欄位")
-				return false
-		if not definition.has("color"):
-			_fail(location + ".color", "缺少必填欄位")
+		if not _check_fields(definition, location, MATERIAL_FIELDS):
 			return false
-		var color: Variant = definition["color"]
-		if color is not String or color.length() != 7 or not color.begins_with("#") or not Color.html_is_valid(color):
-			_fail(location + ".color", "必須是 \"#rrggbb\"")
-			return false
-		_materials[material_name] = _new_material(material_name, Color.html(color))
+		_materials[material_name] = _new_material(material_name, Color.html(definition["color"]))
 	return true
 
 
@@ -124,7 +226,7 @@ func save_scene(scene_root: Node, path: String) -> bool:
 	var scene := PackedScene.new()
 	var result := scene.pack(scene_root)
 	if result != OK:
-		_fail(path, "無法打包場景，%s" % error_string(result))
+		_fail(path, "cannot pack the scene, %s" % error_string(result))
 		return false
 	return _save(scene, path)
 
@@ -144,7 +246,7 @@ func bake_mesh(scene_tree: SceneTree, csg_root: CSGShape3D) -> ArrayMesh:
 	wrapper.remove_child(csg_root)
 	wrapper.free()
 	if mesh == null or mesh.get_surface_count() == 0:
-		_fail("solid", "算出來的形狀是空的")
+		_fail("solid", "the resulting shape is empty")
 		return null
 	return _sort_surfaces(mesh)
 
@@ -185,7 +287,7 @@ func build_scene(model_name: String, mesh_file: String) -> MeshInstance3D:
 func _save(resource: Resource, path: String) -> bool:
 	var result := ResourceSaver.save(resource, path)
 	if result != OK:
-		_fail(path, "無法存檔，%s" % error_string(result))
+		_fail(path, "cannot save, %s" % error_string(result))
 	return result == OK
 
 
@@ -193,20 +295,20 @@ func _save(resource: Resource, path: String) -> bool:
 ## location is the position of data in the JSON, such as solid.nodes[1].
 func _build_node(data: Variant, location: String) -> CSGShape3D:
 	if data is not Dictionary:
-		_fail(location, "必須是物件")
+		_fail(location, "must be an object")
 		return null
 	if not data.has("type"):
-		_fail(location + ".type", "缺少必填欄位")
+		_fail(location + ".type", "missing required field")
 		return null
-	if not _nodes.has(data["type"]):
-		_fail(location + ".type", "不認得的 type：%s" % [data["type"]])
+	if not nodes.has(data["type"]):
+		_fail(location + ".type", "unknown type: %s" % [data["type"]])
 		return null
 
-	var factory: Dictionary = _nodes[data["type"]]
-	if not factory.validate.call(data, location):
+	var definition: Dictionary = nodes[data["type"]]
+	if not _check_node(data, location, definition):
 		return null
-	var node: CSGShape3D = factory.build.call(data, location)
-	_apply_common(node, data, location)
+	var node: CSGShape3D = definition.build.call(data, location)
+	_apply_common(node, data)
 
 	if error != "":
 		node.free()
@@ -214,64 +316,181 @@ func _build_node(data: Variant, location: String) -> CSGShape3D:
 	return node
 
 
-func _build_box(data: Dictionary, location: String) -> CSGShape3D:
+## Checks the fields of a node against its definition.
+func _check_node(data: Dictionary, location: String, definition: Dictionary) -> bool:
+	var fields: Dictionary = COMMON_FIELDS.merged(definition.fields)
+	var span: bool = definition.has("span_fields") and (data.has("from") or data.has("to"))
+	if span:
+		var span_fields: Dictionary = SPAN_COMMON_FIELDS.merged(definition.span_fields)
+		for key: String in data:
+			if fields.has(key) and not span_fields.has(key):
+				_fail("%s.%s" % [location, key], "cannot be used with from and to")
+				return false
+		fields = span_fields
+	if definition.has("check") and not definition.check.call(data, location):
+		return false
+	if not _check_fields(data, location, fields):
+		return false
+	if span and _to_vector3(data["from"]).is_equal_approx(_to_vector3(data["to"])):
+		_fail(location + ".to", "cannot be the same point as from")
+		return false
+	return true
+
+
+## Checks that data has every required field, no unknown ones, and valid values.
+func _check_fields(data: Dictionary, location: String, fields: Dictionary) -> bool:
+	for key: String in data:
+		if not fields.has(key):
+			_fail("%s.%s" % [location, key], "unknown field")
+			return false
+	for key: String in fields:
+		var field: Dictionary = fields[key]
+		if not data.has(key):
+			if field.get("required", false):
+				_fail("%s.%s" % [location, key], "missing required field")
+				return false
+			continue
+		var reason: String = types[field.type].check.call(data[key], field)
+		if reason != "":
+			_fail("%s.%s" % [location, key], reason)
+			return false
+	return true
+
+
+## Checks that a cylinder has either radius or both bottomRadius and topRadius, and that segments is not 3.
+func _check_cylinder(data: Dictionary, location: String) -> bool:
+	var has_radii := data.has("bottomRadius") or data.has("topRadius")
+	if has_radii and data.has("radius"):
+		_fail(location + ".radius", "cannot be used with bottomRadius and topRadius")
+		return false
+	for key: String in ["bottomRadius", "topRadius"] if has_radii else ["radius"]:
+		if not data.has(key):
+			_fail("%s.%s" % [location, key], "missing required field")
+			return false
+	if has_radii and _is_zero(data["bottomRadius"]) and _is_zero(data["topRadius"]):
+		_fail(location + ".topRadius", "cannot be 0 when bottomRadius is 0")
+		return false
+	if _is_number(data.get("segments")) and data["segments"] == 3:
+		_fail(location + ".segments", "must be at least 4; for a triangular prism, use frustum with one side of top set to 0")
+		return false
+	return true
+
+
+func _check_number(value: Variant, field: Dictionary) -> String:
+	if not _is_number(value) or not _in_range(value, field):
+		if field.has("above"):
+			return "must be a number more than %s" % field.above
+		if field.has("min"):
+			return "must be a number of at least %s" % field.min
+		return "must be a number"
+	return ""
+
+
+func _check_count(value: Variant, field: Dictionary) -> String:
+	if _is_number(value) and value == floorf(value) and _in_range(value, field):
+		return ""
+	if field.has("min"):
+		return "must be a whole number of at least %s" % field.min
+	return "must be a whole number"
+
+
+func _check_vector(value: Variant, field: Dictionary, size: int) -> String:
+	if value is not Array or value.size() != size or not value.all(_is_number):
+		return "must be %d numbers" % size
+	if not value.all(_in_range.bind(field)):
+		return "must be more than %s" % field.above if field.has("above") else "must be at least %s" % field.min
+	return ""
+
+
+func _check_text(value: Variant, _field: Dictionary) -> String:
+	return "" if value is String and value != "" else "must be a non-empty string"
+
+
+func _check_color(value: Variant, _field: Dictionary) -> String:
+	if value is String and value.length() == 7 and value.begins_with("#") and Color.html_is_valid(value):
+		return ""
+	return "must be \"#rrggbb\""
+
+
+func _check_material(value: Variant, _field: Dictionary) -> String:
+	return "" if _materials.has(value) else "not a name in materials: %s" % [value]
+
+
+func _check_axes(value: Variant, _field: Dictionary) -> String:
+	if value is Array and not value.is_empty() and value.all(func(axis: Variant) -> bool: return axis in AXES):
+		var unique := {}
+		for axis: String in value:
+			unique[axis] = true
+		if unique.size() == value.size():
+			return ""
+	return "must be an array of \"x\", \"y\", \"z\", not empty, no repeats"
+
+
+func _check_object(value: Variant, _field: Dictionary) -> String:
+	return "" if value is Dictionary else "must be an object"
+
+
+func _check_nodes(value: Variant, _field: Dictionary) -> String:
+	return "" if value is Array and not value.is_empty() else "must be a non-empty array"
+
+
+## Returns true if value meets the min and above limits of field.
+func _in_range(value: float, field: Dictionary) -> bool:
+	return (not field.has("min") or value >= field.min) and (not field.has("above") or value > field.above)
+
+
+func _is_number(value: Variant) -> bool:
+	return value is float or value is int
+
+
+func _is_zero(value: Variant) -> bool:
+	return _is_number(value) and value == 0
+
+
+func _build_box(data: Dictionary, _location: String) -> CSGShape3D:
 	var mesh := BoxMesh.new()
 	if data.has("from"):
-		var section := _to_vector2(data["size"], location + ".size")
-		mesh.size = Vector3(section.x, _to_length(data, location), section.y)
+		var section := _to_vector2(data["size"])
+		mesh.size = Vector3(section.x, _to_length(data), section.y)
 	else:
-		mesh.size = _to_vector3(data["size"], location + ".size")
-	if minf(mesh.size.x, minf(mesh.size.y, mesh.size.z)) <= 0.0:
-		_fail(location + ".size", "必須大於 0")
-	return _mesh_node(mesh, data, location)
+		mesh.size = _to_vector3(data["size"])
+	return _mesh_node(mesh, data)
 
 
 ## Builds a cylinder, a cone or a prism, depending on the radii and segments.
-func _build_cylinder(data: Dictionary, location: String) -> CSGShape3D:
+func _build_cylinder(data: Dictionary, _location: String) -> CSGShape3D:
 	var mesh := CylinderMesh.new()
-	if data.has("radius"):
-		mesh.bottom_radius = _to_positive(data["radius"], location + ".radius")
-		mesh.top_radius = mesh.bottom_radius
-	else:
-		mesh.bottom_radius = _to_non_negative(data["bottomRadius"], location + ".bottomRadius")
-		mesh.top_radius = _to_non_negative(data["topRadius"], location + ".topRadius")
-		if mesh.bottom_radius == 0.0 and mesh.top_radius == 0.0:
-			_fail(location + ".topRadius", "不能和 bottomRadius 都是 0")
-	mesh.height = _to_length(data, location)
-	if _is_number(data.get("segments")) and data["segments"] == 3:
-		_fail(location + ".segments", "至少是 4，三角柱請用 frustum，把 top 的其中一邊設成 0")
-	mesh.radial_segments = _to_count(data.get("segments", DEFAULT_SEGMENTS), MIN_SEGMENTS, location + ".segments")
-	return _mesh_node(mesh, data, location)
+	mesh.bottom_radius = data.get("radius", data.get("bottomRadius"))
+	mesh.top_radius = data.get("radius", data.get("topRadius"))
+	mesh.height = _to_length(data)
+	mesh.radial_segments = int(data.get("segments", DEFAULT_SEGMENTS))
+	return _mesh_node(mesh, data)
 
 
-func _build_sphere(data: Dictionary, location: String) -> CSGShape3D:
+func _build_sphere(data: Dictionary, _location: String) -> CSGShape3D:
 	var mesh := SphereMesh.new()
-	mesh.radius = _to_positive(data["radius"], location + ".radius")
+	mesh.radius = data["radius"]
 	mesh.height = mesh.radius * 2.0
-	mesh.radial_segments = _to_count(data.get("segments", DEFAULT_SEGMENTS), MIN_SEGMENTS, location + ".segments")
-	var rings := _to_count(data.get("rings", maxi(int(mesh.radial_segments / 2.0), 2)), 2, location + ".rings")
+	mesh.radial_segments = int(data.get("segments", DEFAULT_SEGMENTS))
+	var rings := int(data.get("rings", maxi(int(mesh.radial_segments / 2.0), 2)))
 	# JSON counts the bands from pole to pole, Godot counts the edge loops between them.
 	mesh.rings = rings - 1
-	return _mesh_node(mesh, data, location)
+	return _mesh_node(mesh, data)
 
 
-func _build_frustum(data: Dictionary, location: String) -> CSGShape3D:
+func _build_frustum(data: Dictionary, _location: String) -> CSGShape3D:
 	var mesh := Frustum.new()
-	mesh.bottom = _to_vector2(data["bottom"], location + ".bottom")
-	if minf(mesh.bottom.x, mesh.bottom.y) <= 0.0:
-		_fail(location + ".bottom", "必須大於 0")
-	mesh.top = _to_vector2(data["top"], location + ".top")
-	if minf(mesh.top.x, mesh.top.y) < 0.0:
-		_fail(location + ".top", "不能小於 0")
-	mesh.height = _to_length(data, location)
-	mesh.top_offset = _to_vector2(data.get("topOffset", [0, 0]), location + ".topOffset")
-	return _mesh_node(mesh, data, location)
+	mesh.bottom = _to_vector2(data["bottom"])
+	mesh.top = _to_vector2(data["top"])
+	mesh.height = _to_length(data)
+	mesh.top_offset = _to_vector2(data.get("topOffset", [0, 0]))
+	return _mesh_node(mesh, data)
 
 
-func _mesh_node(mesh: Mesh, data: Dictionary, location: String) -> CSGMesh3D:
+func _mesh_node(mesh: Mesh, data: Dictionary) -> CSGMesh3D:
 	var node := CSGMesh3D.new()
 	node.mesh = mesh
-	node.material = _to_material(data["material"], location + ".material") if data.has("material") else _default_material
+	node.material = _materials[data["material"]] if data.has("material") else _default_material
 	return node
 
 
@@ -282,12 +501,9 @@ func _build_combiner(data: Dictionary, location: String, operation: CSGShape3D.O
 	return combiner
 
 
-func _add_nodes(parent: CSGShape3D, nodes: Variant, location: String, operation: CSGShape3D.Operation) -> void:
-	if nodes is not Array or nodes.is_empty():
-		_fail(location, "必須是陣列，而且不能是空的")
-		return
-	for i: int in nodes.size():
-		var child := _build_node(nodes[i], "%s[%d]" % [location, i])
+func _add_nodes(parent: CSGShape3D, children: Array, location: String, operation: CSGShape3D.Operation) -> void:
+	for i: int in children.size():
+		var child := _build_node(children[i], "%s[%d]" % [location, i])
 		if child == null:
 			return
 		if i > 0:
@@ -298,7 +514,8 @@ func _add_nodes(parent: CSGShape3D, nodes: Variant, location: String, operation:
 ## Builds a CSGMirror3D that holds the union of nodes.
 func _build_mirror(data: Dictionary, location: String) -> CSGShape3D:
 	var mirror := Mirror.new()
-	mirror.axes = _to_axis_flags(data["axes"], location + ".axes")
+	for axis: String in data["axes"]:
+		mirror.axes |= 1 << AXES.find(axis)
 	_add_nodes(mirror, data["nodes"], location + ".nodes", CSGShape3D.OPERATION_UNION)
 	return mirror
 
@@ -306,7 +523,7 @@ func _build_mirror(data: Dictionary, location: String) -> CSGShape3D:
 ## Builds a CSGPaint3D that changes the material of body inside region.
 func _build_paint(data: Dictionary, location: String) -> CSGShape3D:
 	var paint := Paint.new()
-	paint.material = _to_material(data["material"], location + ".material")
+	paint.material = _materials[data["material"]]
 	for key: String in ["body", "region"]:
 		var shape := _build_node(data[key], "%s.%s" % [location, key])
 		if shape == null:
@@ -327,44 +544,21 @@ func _set_material(node: Node, material: Material) -> void:
 		_set_material(child, material)
 
 
-## Converts axis names to CSGMirror3D.axes flags, such as ["x", "z"] to 5.
-func _to_axis_flags(value: Variant, location: String) -> int:
-	var flags := 0
-	if value is Array:
-		for axis: Variant in value:
-			var flag := 1 << AXES.find(axis) if axis in AXES else 0
-			if flag == 0 or flags & flag:
-				flags = 0
-				break
-			flags |= flag
-	if flags == 0:
-		_fail(location, "必須是 \"x\"、\"y\"、\"z\" 組成的陣列，不能是空的或重複")
-	return flags
-
-
-func _apply_common(node: Node3D, data: Dictionary, location: String) -> void:
-	var node_name: Variant = data.get("name", data["type"])
-	if node_name is String and node_name != "":
-		node.name = node_name
-	else:
-		_fail(location + ".name", "必須是文字，而且不能是空的")
+func _apply_common(node: Node3D, data: Dictionary) -> void:
+	node.name = data.get("name", data["type"])
 	if data.has("position"):
-		node.position = _to_vector3(data["position"], location + ".position")
+		node.position = _to_vector3(data["position"])
 	if data.has("rotation"):
-		node.rotation_degrees = _to_vector3(data["rotation"], location + ".rotation")
+		node.rotation_degrees = _to_vector3(data["rotation"])
 	if data.has("from"):
-		node.transform = _between(_to_vector3(data["from"], location + ".from"), _to_vector3(data["to"], location + ".to"))
+		node.transform = _between(_to_vector3(data["from"]), _to_vector3(data["to"]))
 
 
 ## Returns the height of a shape, or the distance between its end points if it has them.
-func _to_length(data: Dictionary, location: String) -> float:
-	if not data.has("from"):
-		return _to_positive(data["height"], location + ".height")
-	var from := _to_vector3(data["from"], location + ".from")
-	var to := _to_vector3(data["to"], location + ".to")
-	if from.is_equal_approx(to):
-		_fail(location + ".to", "不能和 from 是同一點")
-	return from.distance_to(to)
+func _to_length(data: Dictionary) -> float:
+	if data.has("from"):
+		return _to_vector3(data["from"]).distance_to(_to_vector3(data["to"]))
+	return data["height"]
 
 
 ## Returns the transform that puts the bottom of a centered shape at from and its top at to.
@@ -378,86 +572,12 @@ func _between(from: Vector3, to: Vector3) -> Transform3D:
 	return Transform3D(Basis(side, direction, side.cross(direction)), (from + to) / 2.0)
 
 
-## Checks the fields of a shape that can be placed by its two end points.
-## from and to replace position, rotation, topOffset and the fields in lengths.
-func _check_shape(data: Dictionary, location: String, required: Array, optional: Array, lengths: Array) -> bool:
-	if not data.has("from") and not data.has("to"):
-		return _check_fields(data, location, required + lengths, optional)
-	for key: String in ["position", "rotation", "topOffset"] + lengths:
-		if data.has(key):
-			_fail("%s.%s" % [location, key], "不能和 from、to 一起寫")
-			return false
-	return _check_fields(data, location, required + ["from", "to"], optional)
+func _to_vector2(value: Array) -> Vector2:
+	return Vector2(value[0], value[1])
 
 
-## Checks the fields of a cylinder, which needs either radius or both bottomRadius and topRadius.
-func _check_cylinder(data: Dictionary, location: String) -> bool:
-	var has_radii := data.has("bottomRadius") or data.has("topRadius")
-	if has_radii and data.has("radius"):
-		_fail(location + ".radius", "不能和 bottomRadius、topRadius 一起寫")
-		return false
-	var radii := ["bottomRadius", "topRadius"] if has_radii else ["radius"]
-	return _check_shape(data, location, radii, ["segments", "material"], ["height"])
-
-
-## Checks that data has every required field and no unknown ones.
-func _check_fields(data: Dictionary, location: String, required: Array, optional: Array) -> bool:
-	for key: String in data:
-		if key not in COMMON_FIELDS and key not in required and key not in optional:
-			_fail("%s.%s" % [location, key], "不認得的欄位")
-			return false
-	for key: String in required:
-		if not data.has(key):
-			_fail("%s.%s" % [location, key], "缺少必填欄位")
-			return false
-	return true
-
-
-## Returns the material with the given name from the JSON materials list.
-func _to_material(value: Variant, location: String) -> Material:
-	if _materials.has(value):
-		return _materials[value]
-	_fail(location, "materials 裡沒有這個名字：%s" % [value])
-	return null
-
-
-func _to_vector2(value: Variant, location: String) -> Vector2:
-	if value is Array and value.size() == 2 and value.all(_is_number):
-		return Vector2(value[0], value[1])
-	_fail(location, "必須是兩個數字")
-	return Vector2.ZERO
-
-
-func _to_vector3(value: Variant, location: String) -> Vector3:
-	if value is Array and value.size() == 3 and value.all(_is_number):
-		return Vector3(value[0], value[1], value[2])
-	_fail(location, "必須是三個數字")
-	return Vector3.ZERO
-
-
-func _to_positive(value: Variant, location: String) -> float:
-	if _is_number(value) and value > 0:
-		return value
-	_fail(location, "必須是大於 0 的數字")
-	return 0.0
-
-
-func _to_non_negative(value: Variant, location: String) -> float:
-	if _is_number(value) and value >= 0:
-		return value
-	_fail(location, "必須是數字，而且不能小於 0")
-	return 0.0
-
-
-func _to_count(value: Variant, minimum: int, location: String) -> int:
-	if _is_number(value) and value >= minimum and value == floorf(value):
-		return int(value)
-	_fail(location, "必須是整數，而且至少是 %d" % minimum)
-	return minimum
-
-
-func _is_number(value: Variant) -> bool:
-	return value is float or value is int
+func _to_vector3(value: Array) -> Vector3:
+	return Vector3(value[0], value[1], value[2])
 
 
 ## Sets the owner of every descendant of node to scene_root.
@@ -470,4 +590,4 @@ func _set_owner(node: Node, scene_root: Node) -> void:
 ## Records an error, unless one is already recorded.
 func _fail(location: String, message: String) -> void:
 	if error == "":
-		error = "%s：%s" % [location, message]
+		error = "%s: %s" % [location, message]
