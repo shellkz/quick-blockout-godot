@@ -164,13 +164,22 @@ func _sort_surfaces(mesh: ArrayMesh) -> ArrayMesh:
 	return sorted
 
 
-## Saves the mesh. Scenes that are saved afterwards refer to it by its path.
-func save_mesh(mesh: ArrayMesh, path: String) -> bool:
+## Saves a resource, such as a baked mesh.
+func save_resource(resource: Resource, path: String) -> bool:
 	error = ""
-	if not _save(mesh, path):
-		return false
-	mesh.take_over_path(path)
-	return true
+	return _save(resource, path)
+
+
+## Returns a MeshInstance3D named model_name that refers to the mesh file mesh_file.
+## mesh_file is a file name without a folder, relative to the scene that the node is saved in.
+func build_scene(model_name: String, mesh_file: String) -> MeshInstance3D:
+	# The placeholder has no data. A saved scene only records its path, and loads the real mesh from it.
+	var placeholder := ArrayMesh.new()
+	placeholder.take_over_path(mesh_file)
+	var instance := MeshInstance3D.new()
+	instance.name = model_name
+	instance.mesh = placeholder
+	return instance
 
 
 func _save(resource: Resource, path: String) -> bool:

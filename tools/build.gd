@@ -1,5 +1,5 @@
-extends SceneTree
-## Usage: godot --headless --path . --script res://tools/build.gd -- <json path> [--csg]
+class_name QuickBlockoutCli extends SceneTree
+## Usage: godot --headless --path . --script res://tools/build.gd -- <absolute json path> [--csg]
 ## Builds a JSON model into files next to it:
 ## - .mesh: the baked mesh, always overwritten.
 ## - .tscn: a MeshInstance3D that uses the mesh, only created if it does not exist.
@@ -25,14 +25,24 @@ func _run(args: PackedStringArray) -> int:
 		else:
 			paths.append(arg)
 	if paths.size() != 1:
-		printerr("用法：godot --headless --path . --script res://tools/build.gd -- <json 路徑> [--csg]")
+		printerr("用法：godot --headless --path . --script res://tools/build.gd -- <json 的絕對路徑> [--csg]")
+		return 2
+
+	var json_path := paths[0].replace("\\", "/")
+	if not _is_os_absolute(json_path):
+		printerr("JSON 路徑必須是絕對路徑，例如 C:/Game/props/car/car.json：%s" % paths[0])
 		return 2
 
 	var builder := Builder.new()
-	if not await _build(builder, ProjectSettings.localize_path(paths[0]), with_csg):
+	if not await _build(builder, json_path, with_csg):
 		printerr(builder.error)
 		return 1
 	return 0
+
+
+## Returns true if path is an absolute path of the file system, not res:// or user://.
+func _is_os_absolute(path: String) -> bool:
+	return path.is_absolute_path() and not path.begins_with("res://") and not path.begins_with("user://")
 
 
 ## Builds one model and writes its files. Returns false on failure, with the reason in builder.error.
@@ -52,7 +62,7 @@ func _build(builder: Builder, json_path: String, with_csg: bool) -> bool:
 
 	var mesh: ArrayMesh = await builder.bake_mesh(self, csg_root)
 	csg_root.free()
-	if mesh == null or not builder.save_mesh(mesh, base_path + ".mesh"):
+	if mesh == null or not builder.save_resource(mesh, base_path + ".mesh"):
 		return false
 	print("已寫入 %s.mesh" % base_path)
 
@@ -60,11 +70,9 @@ func _build(builder: Builder, json_path: String, with_csg: bool) -> bool:
 	if FileAccess.file_exists(scene_path):
 		print("已存在，保留不動 %s" % scene_path)
 		return true
-	var instance := MeshInstance3D.new()
-	instance.name = model_name
-	instance.mesh = mesh
-	var scene_saved := builder.save_scene(instance, scene_path)
-	instance.free()
+	var scene := builder.build_scene(model_name, base_path.get_file() + ".mesh")
+	var scene_saved := builder.save_scene(scene, scene_path)
+	scene.free()
 	if scene_saved:
 		print("已寫入 %s" % scene_path)
 	return scene_saved
