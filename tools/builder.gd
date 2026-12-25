@@ -2,6 +2,7 @@ extends RefCounted
 ## Converts a JSON model into a tree of baked parts, and saves it as a mesh, a scene or a glTF file.
 ## On failure, error holds the location and the reason.
 
+const Extrude = preload("res://scripts/csg/extrude_mesh.gd")
 const Frustum = preload("res://scripts/csg/frustum_mesh.gd")
 const Mirror = preload("res://scripts/csg/csg_mirror_3d.gd")
 const Paint = preload("res://scripts/csg/csg_paint_3d.gd")
@@ -10,9 +11,6 @@ const Paint = preload("res://scripts/csg/csg_paint_3d.gd")
 const LOCATION_META := &"location"
 ## Meta of a mirror Node3D: the axes to mirror its children across, as in CSGMirror3D.axes.
 const MIRROR_META := &"mirror_axes"
-## Meta of a shape whose mesh is not centered: the transform that centers it, applied after the
-## transform from the JSON.
-const LOCAL_OFFSET_META := &"local_offset"
 
 const AXES: Array[String] = ["x", "y", "z"]
 const DEFAULT_SEGMENTS := 12
@@ -602,9 +600,6 @@ func _build_node(data: Variant, location: String) -> CSGShape3D:
 		return null
 	var node: CSGShape3D = definition.build.call(data, location)
 	_apply_common(node, data)
-	if node.has_meta(LOCAL_OFFSET_META):
-		node.transform *= node.get_meta(LOCAL_OFFSET_META)
-		node.remove_meta(LOCAL_OFFSET_META)
 
 	if error != "":
 		node.free()
@@ -747,6 +742,8 @@ func _check_polygon(value: Variant, _field: Dictionary) -> String:
 				return "the edge from point %d crosses the edge from point %d" % [i, j]
 	if is_zero_approx(_polygon_area(points)):
 		return "the outline has no area"
+	if Geometry2D.triangulate_polygon(points).is_empty():
+		return "the outline cannot be filled; check for points on top of other edges"
 	return ""
 
 
@@ -837,16 +834,11 @@ func _build_frustum(data: Dictionary, _location: String) -> CSGShape3D:
 	return _mesh_node(mesh, data)
 
 
-## Builds a CSGPolygon3D that extrudes the polygon, centered on z = 0.
 func _build_extrude(data: Dictionary, _location: String) -> CSGShape3D:
-	var node := CSGPolygon3D.new()
-	node.mode = CSGPolygon3D.MODE_DEPTH
-	node.polygon = _to_polygon(data["polygon"])
-	node.depth = data["depth"]
-	node.material = _materials[data["material"]] if data.has("material") else _default_material
-	# CSGPolygon3D grows from z = 0 to -depth.
-	node.set_meta(LOCAL_OFFSET_META, Transform3D(Basis(), Vector3(0, 0, node.depth / 2.0)))
-	return node
+	var mesh := Extrude.new()
+	mesh.polygon = _to_polygon(data["polygon"])
+	mesh.depth = data["depth"]
+	return _mesh_node(mesh, data)
 
 
 func _mesh_node(mesh: Mesh, data: Dictionary) -> CSGMesh3D:

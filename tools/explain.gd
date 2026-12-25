@@ -73,6 +73,8 @@ TIPS
 - A blockout is a few big shapes, not detail. Keep sizes close to real.
 - Shapes that should join must overlap a little (0.01 to 0.05 m).
 - A cutter must poke out past the surface it cuts (about 0.05 m), or a thin skin is left.
+- A subtract only cuts its own body. If another part overlaps the spot, the hole shows that part:
+  cut it with the same shape too.
 - Use frustum for sloped roofs, not rotation.
 - To color a part: give a separate part its own material; for a recessed face, use the cutter's
   material; only when neither works, use paint.

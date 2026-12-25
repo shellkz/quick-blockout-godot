@@ -53,17 +53,17 @@ quick-blockout x.json --gltf --preview
 - [ ] 截面旋轉（spin）：截面繞 y 軸轉一圈或一段角度，x 是離軸的距離，y 是高度。例如寶特瓶、花盆、碗、燈罩、輪胎、圓環；比疊很多個 cylinder 乾淨，中空和壁厚直接寫在截面裡，不用 subtract
 - [ ] 等距重複（array）：給數量和間距，重複同一組子節點，例如 `count: 4, step: [0.46, 0, 0]`。例如吊環、天花板燈、座位凹槽、柵欄、窗戶、階梯
 
-做法：extrude、sweep、spin 都用 `CSGPolygon3D`，分別是 `MODE_DEPTH`、`MODE_PATH`、`MODE_SPIN`。截面先由 LLM 直接寫點，不提供圓角矩形這類預設形狀。
+做法：sweep、spin 用 `CSGPolygon3D` 的 `MODE_PATH`、`MODE_SPIN`。extrude 改用自己產生的 mesh（`scripts/csg/extrude_mesh.gd`，和 frustum 一樣是 `CSGMesh3D`），因為 `subtract` 裡的 mirror（`CSGMirror3D`）只能複製 `CSGMesh3D`，CSGPolygon3D 的鏡像複本會不見；sweep、spin 也會遇到同樣的問題。截面可以直接寫點，或用 `circle`、`rect`（可以有圓角）。
 
 ```
-extrude: CSGPolygon3D（polygon、depth）
+extrude: CSGMesh3D（ExtrudeMesh：polygon、depth，厚度沿 z 置中）
 sweep:   CSGPolygon3D（polygon，path_local = true，path_node 指向子節點）
            Path3D（curve = JSON 的 path 點）
 spin:    CSGPolygon3D（polygon、spin_degrees、spin_sides）
 ```
 
 注意：
-- extrude 的截面在 XY 平面，Godot 從 z = 0 往 -z 長出 depth；要以原點置中，就把 `depth / 2` 的位移併進節點自己的 transform。explain 要寫清楚 2D 座標對應哪兩個軸。
+- extrude 的點照寫的位置用，只有厚度沿 z 置中；`circle`、`rect` 以 [0, 0] 為中心，用 `position` 移動。
 - sweep 的 `path_local` 要設成 true：路徑的點相對於 CSGPolygon3D，Path3D 自己的 transform 不用。中間不能多包一層 Node3D，否則在 `subtract` 裡會變成獨立的 CSG tree，不能當切割體。
 - sweep 沿曲線取樣，急轉角會擠在一起；Godot 沒有尖角（miter）、斜切（bevel）的選項，要的話得自己在轉角插點。JSON 只寫轉角和半徑，例如每個點寫成 [x, y, z, r]
 - spin 的截面不能跨過軸（x < 0），否則會自我穿插，要報錯。
