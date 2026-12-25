@@ -1,9 +1,10 @@
 class_name QuickBlockoutCli extends SceneTree
-## Usage: quick-blockout <absolute json path> [--preview], or quick-blockout explain
-## In this repo: godot --headless --path . --script res://tools/build.gd <absolute json path> [--preview] [--csg]
+## Usage: quick-blockout <absolute json path> [--gltf] [--preview], or quick-blockout explain
+## In this repo: godot --headless --path . --script res://tools/build.gd <absolute json path> [--gltf] [--preview] [--csg]
 ## Builds a JSON model into files next to it:
 ## - .mesh: the baked mesh, always overwritten.
 ## - .tscn: a MeshInstance3D that uses the mesh, only created if it does not exist.
+## - .glb: the mesh as glTF, only with --gltf, always overwritten.
 ## - _preview.png: four views of the mesh, only with --preview, always overwritten.
 ## - _csg.tscn: the CSG nodes, only with --csg, always overwritten.
 ## Exit codes: 0 success, 1 invalid model or I/O failure, 2 wrong usage, 3 built but the preview failed.
@@ -46,10 +47,13 @@ func _run(args: PackedStringArray) -> int:
 
 	var paths: Array[String] = []
 	var with_csg := false
+	var with_gltf := false
 	var with_preview := false
 	for arg in args:
 		if arg == "--csg":
 			with_csg = true
+		elif arg == "--gltf":
+			with_gltf = true
 		elif arg == "--preview":
 			with_preview = true
 		elif arg.begins_with("--"):
@@ -58,7 +62,7 @@ func _run(args: PackedStringArray) -> int:
 		else:
 			paths.append(arg)
 	if paths.size() != 1:
-		printerr("usage: quick-blockout <absolute path of the JSON> [--preview]\nformat help: quick-blockout explain")
+		printerr("usage: quick-blockout <absolute path of the JSON> [--gltf] [--preview]\nformat help: quick-blockout explain")
 		return 2
 
 	var json_path := paths[0].replace("\\", "/")
@@ -67,7 +71,7 @@ func _run(args: PackedStringArray) -> int:
 		return 2
 
 	var builder := Builder.new()
-	if not await _build(builder, json_path, with_csg):
+	if not await _build(builder, json_path, with_csg, with_gltf):
 		printerr(builder.error)
 		return 1
 	if with_preview and not _preview(json_path.get_basename()):
@@ -81,7 +85,7 @@ func _is_os_absolute(path: String) -> bool:
 
 
 ## Builds one model and writes its files. Returns false on failure, with the reason in builder.error.
-func _build(builder: Builder, json_path: String, with_csg: bool) -> bool:
+func _build(builder: Builder, json_path: String, with_csg: bool, with_gltf: bool) -> bool:
 	var base_path := json_path.get_basename()
 	var csg_root := builder.build_csg(json_path)
 	if csg_root == null:
@@ -100,6 +104,11 @@ func _build(builder: Builder, json_path: String, with_csg: bool) -> bool:
 	if mesh == null or not builder.save_resource(mesh, base_path + ".mesh"):
 		return false
 	print("wrote %s.mesh" % base_path)
+
+	if with_gltf:
+		if not builder.save_gltf(model_name, mesh, base_path + ".glb"):
+			return false
+		print("wrote %s.glb" % base_path)
 
 	var scene_path := base_path + ".tscn"
 	if FileAccess.file_exists(scene_path):

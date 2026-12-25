@@ -272,6 +272,23 @@ func save_resource(resource: Resource, path: String) -> bool:
 	return _save(resource, path)
 
 
+## Saves mesh as a glTF file with one node named model_name. The extension of path picks .glb or .gltf.
+func save_gltf(model_name: String, mesh: ArrayMesh, path: String) -> bool:
+	error = ""
+	var instance := MeshInstance3D.new()
+	instance.name = model_name
+	instance.mesh = mesh
+	var document := GLTFDocument.new()
+	var state := GLTFState.new()
+	var result := document.append_from_scene(instance, state)
+	if result == OK:
+		result = document.write_to_filesystem(state, path)
+	instance.free()
+	if result != OK:
+		_fail(path, "cannot save the glTF file, %s" % error_string(result))
+	return result == OK
+
+
 ## Returns a MeshInstance3D named model_name that refers to the mesh file mesh_file.
 ## mesh_file is a file name without a folder, relative to the scene that the node is saved in.
 func build_scene(model_name: String, mesh_file: String) -> MeshInstance3D:

@@ -38,12 +38,13 @@
 - [x] skill：LLM 知道什麼時候用、怎麼用這個 CLI
 - [x] repo 只留工具本身：展示場景和貼圖搬到另一個專案
 
-## v0.3.0 Reference Material
+## v0.3.0 glTF support
+- [x] 輸出 glTF：給 Godot 以外的地方使用
+```bash
+quick-blockout x.json --csg --gltf --preview
+```
 
-- [ ] 用名字對應專案裡的材質：所有模型的 `wood` 共用同一個材質，改一次全部更新；沒有對應的材質時用 JSON 的顏色
-- [ ] build 時指定材質：讓 LLM 挑選貼圖或材質，直接套到模型上，不用手動指派
-
-注意：CLI 看不到使用者的專案。要找專案裡的材質時，可以從 JSON 的位置往上找 `project.godot`。
+- [ ] 疊加：group、mirror 不做布林運算，直接把零件疊在一起，每個零件保持乾淨的形狀，三角形也比較少。輸出成模型時，每個零件是獨立的節點，階層照 JSON 的 group，方便在 3D 軟體裡編輯；只有 subtract、paint 這種需要布林運算的結果才合成一個 mesh
 
 ## v0.4.0 Reference Model
 
@@ -80,5 +81,10 @@
 **build 與輸出**
 
 - [ ] 在 Godot 編輯器裡直接 build
-- [ ] 輸出 glTF：給 Godot 以外的地方使用
 - [ ] exe 瘦身：自己編譯 export template，拿掉用不到的模組（2D、物理、音效、網路等），exe 目前約 104 MB，幾乎都是引擎本身
+
+
+- [ ] 用名字對應專案裡的材質：所有模型的 `wood` 共用同一個材質，改一次全部更新；沒有對應的材質時用 JSON 的顏色
+- [ ] build 時指定材質：讓 LLM 挑選貼圖或材質，直接套到模型上，不用手動指派
+
+注意：CLI 看不到使用者的專案。要找專案裡的材質時，可以從 JSON 的位置往上找 `project.godot`。

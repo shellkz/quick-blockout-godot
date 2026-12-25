@@ -10,11 +10,14 @@ const INTRO := """quick-blockout: turns a JSON model made of simple shapes into 
 USAGE
   quick-blockout <absolute path of the JSON>             build the model
   quick-blockout <absolute path of the JSON> --preview   build it and render a preview image
+  quick-blockout <absolute path of the JSON> --gltf      build it and also write a .glb file
   quick-blockout explain                                 print this text
+  The options can be combined, such as --gltf --preview.
 
 Writes next to the JSON:
   <file name>.mesh          the baked mesh, overwritten every time
   <file name>.tscn          a MeshInstance3D that uses the mesh; kept if it exists, so the user's settings stay
+  <file name>.glb           with --gltf: the mesh as glTF for other 3D tools, overwritten every time
   <file name>_preview.png   with --preview: four orthographic views over a ground grid (y = 0):
                             two from above at 45 degrees, then the front (from +z) and the side (from +x).
                             The label of each view gives the grid spacing. Look at it to check that
