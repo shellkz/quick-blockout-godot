@@ -41,10 +41,10 @@
 ## v0.3.0 glTF support
 - [x] 輸出 glTF：給 Godot 以外的地方使用
 ```bash
-quick-blockout x.json --csg --gltf --preview
+quick-blockout x.json --gltf --preview
 ```
 
-- [ ] 疊加：group、mirror 不做布林運算，直接把零件疊在一起，每個零件保持乾淨的形狀，三角形也比較少。輸出成模型時，每個零件是獨立的節點，階層照 JSON 的 group，方便在 3D 軟體裡編輯；只有 subtract、paint 這種需要布林運算的結果才合成一個 mesh
+- [x] 疊加：group、mirror 不做布林運算，直接把零件疊在一起，每個零件保持乾淨的形狀。輸出成模型時，每個零件是獨立的節點，階層照 JSON 的 group，方便在 3D 軟體裡編輯；只有 subtract、paint 這種需要布林運算的結果才合成一個 mesh
 
 ## v0.4.0 Reference Model
 

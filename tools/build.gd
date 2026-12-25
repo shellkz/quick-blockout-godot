@@ -1,12 +1,11 @@
 class_name QuickBlockoutCli extends SceneTree
 ## Usage: quick-blockout <absolute json path> [--gltf] [--preview], or quick-blockout explain
-## In this repo: godot --headless --path . --script res://tools/build.gd <absolute json path> [--gltf] [--preview] [--csg]
+## In this repo: godot --headless --path . --script res://tools/build.gd <absolute json path> [--gltf] [--preview]
 ## Builds a JSON model into files next to it:
-## - .mesh: the baked mesh, always overwritten.
+## - .mesh: all parts merged into one mesh, always overwritten.
 ## - .tscn: a MeshInstance3D that uses the mesh, only created if it does not exist.
-## - .glb: the mesh as glTF, only with --gltf, always overwritten.
+## - .glb: the parts as separate glTF nodes, only with --gltf, always overwritten.
 ## - _preview.png: four views of the mesh, only with --preview, always overwritten.
-## - _csg.tscn: the CSG nodes, only with --csg, always overwritten.
 ## Exit codes: 0 success, 1 invalid model or I/O failure, 2 wrong usage, 3 built but the preview failed.
 ## --render-preview <mesh path> <png path> is internal: the process started for --preview renders with it.
 
@@ -46,13 +45,10 @@ func _run(args: PackedStringArray) -> int:
 		return 0 if rendered else 1
 
 	var paths: Array[String] = []
-	var with_csg := false
 	var with_gltf := false
 	var with_preview := false
 	for arg in args:
-		if arg == "--csg":
-			with_csg = true
-		elif arg == "--gltf":
+		if arg == "--gltf":
 			with_gltf = true
 		elif arg == "--preview":
 			with_preview = true
@@ -71,7 +67,7 @@ func _run(args: PackedStringArray) -> int:
 		return 2
 
 	var builder := Builder.new()
-	if not await _build(builder, json_path, with_csg, with_gltf):
+	if not await _build(builder, json_path, with_gltf):
 		printerr(builder.error)
 		return 1
 	if with_preview and not _preview(json_path.get_basename()):
@@ -85,30 +81,16 @@ func _is_os_absolute(path: String) -> bool:
 
 
 ## Builds one model and writes its files. Returns false on failure, with the reason in builder.error.
-func _build(builder: Builder, json_path: String, with_csg: bool, with_gltf: bool) -> bool:
+func _build(builder: Builder, json_path: String, with_gltf: bool) -> bool:
 	var base_path := json_path.get_basename()
-	var csg_root := builder.build_csg(json_path)
-	if csg_root == null:
+	var parts := await builder.build_parts_tree(self, json_path)
+	if parts == null:
 		return false
-	var model_name := csg_root.name
-
-	# Save the CSG nodes before baking, so that they can be inspected even if baking fails.
-	if with_csg:
-		if not builder.save_scene(csg_root, base_path + "_csg.tscn"):
-			csg_root.free()
-			return false
-		print("wrote %s_csg.tscn" % base_path)
-
-	var mesh: ArrayMesh = await builder.bake_mesh(self, csg_root)
-	csg_root.free()
-	if mesh == null or not builder.save_resource(mesh, base_path + ".mesh"):
+	var model_name := parts.name
+	var written := _write_parts(builder, parts, base_path, with_gltf)
+	parts.free()
+	if not written:
 		return false
-	print("wrote %s.mesh" % base_path)
-
-	if with_gltf:
-		if not builder.save_gltf(model_name, mesh, base_path + ".glb"):
-			return false
-		print("wrote %s.glb" % base_path)
 
 	var scene_path := base_path + ".tscn"
 	if FileAccess.file_exists(scene_path):
@@ -120,6 +102,18 @@ func _build(builder: Builder, json_path: String, with_csg: bool, with_gltf: bool
 	if scene_saved:
 		print("wrote %s" % scene_path)
 	return scene_saved
+
+
+## Writes the merged parts as base_path.mesh, and with_gltf, the parts tree as base_path.glb.
+func _write_parts(builder: Builder, parts: Node3D, base_path: String, with_gltf: bool) -> bool:
+	if not builder.save_resource(builder.merge_parts_tree(parts), base_path + ".mesh"):
+		return false
+	print("wrote %s.mesh" % base_path)
+	if with_gltf:
+		if not builder.save_gltf(parts, base_path + ".glb"):
+			return false
+		print("wrote %s.glb" % base_path)
+	return true
 
 
 ## Renders base_path.mesh into base_path_preview.png in a new process of this program. Returns false on failure.

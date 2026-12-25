@@ -1,10 +1,15 @@
 extends RefCounted
-## Converts a JSON model into a CSG node tree, and saves it as a scene or a baked mesh.
+## Converts a JSON model into a tree of baked parts, and saves it as a mesh, a scene or a glTF file.
 ## On failure, error holds the location and the reason.
 
 const Frustum = preload("res://scripts/csg/frustum_mesh.gd")
 const Mirror = preload("res://scripts/csg/csg_mirror_3d.gd")
 const Paint = preload("res://scripts/csg/csg_paint_3d.gd")
+
+## Meta of a CSG root: its location in the JSON, for errors.
+const LOCATION_META := &"location"
+## Meta of a mirror Node3D: the axes to mirror its children across, as in CSGMirror3D.axes.
+const MIRROR_META := &"mirror_axes"
 
 const AXES: Array[String] = ["x", "y", "z"]
 const DEFAULT_SEGMENTS := 12
@@ -132,7 +137,7 @@ var nodes := {
 		"build": _build_frustum,
 	},
 	"group": {
-		"description": "The union of its children, moved and rotated as one piece. Child coordinates are relative to the group's origin.",
+		"description": "Its children, moved and rotated as one piece. Child coordinates are relative to the group's origin. Inside subtract or paint, the children are joined into one shape; elsewhere they stay separate parts that may overlap.",
 		"fields": {
 			"nodes": {"type": "nodes", "required": true, "description": "Children"},
 		},
@@ -168,9 +173,65 @@ var _materials := {}
 var _default_material := _new_material("default", DEFAULT_COLOR)
 
 
-## Reads a JSON file and returns its CSG node tree, or null on failure. The caller frees the tree.
-func build_csg(json_path: String) -> CSGShape3D:
+## Reads a JSON file and returns its parts tree, or null on failure. The caller frees the tree.
+## Outside subtract and paint, group and mirror become Node3D, and each other node becomes a
+## MeshInstance3D with its own baked mesh. Mirrored copies have the reflection in their mesh, not
+## in their transform.
+func build_parts_tree(scene_tree: SceneTree, json_path: String) -> Node3D:
 	error = ""
+	var solid: Variant = _read_model(json_path)
+	if solid == null:
+		return null
+	var tree := _build_part(solid, "solid")
+	if tree == null:
+		return null
+
+	# CSG shapes update deferred and only inside the scene tree.
+	scene_tree.root.add_child(tree)
+	await scene_tree.process_frame
+	var shapes: Array[CSGShape3D] = []
+	_find_csg_roots(tree, shapes)
+	var instances: Array[MeshInstance3D] = []
+	for shape in shapes:
+		var instance := _bake_part(shape)
+		if instance == null:
+			break
+		instances.append(instance)
+	scene_tree.root.remove_child(tree)
+	if error != "":
+		tree.free()
+		for instance in instances:
+			instance.free()
+		return null
+
+	for i in shapes.size():
+		if shapes[i] == tree:
+			tree = instances[i]
+		else:
+			_replace(shapes[i], instances[i])
+		shapes[i].free()
+	_add_mirrored_copies(tree)
+	return tree
+
+
+## Returns every surface of the parts tree as one mesh, with one surface per material.
+## The surfaces follow the order of the JSON materials list, and the default material comes last.
+func merge_parts_tree(tree: Node3D) -> ArrayMesh:
+	var surfaces := {}
+	_append_parts(tree, tree.transform, surfaces)
+	var merged := ArrayMesh.new()
+	for material: Material in _materials.values() + [_default_material]:
+		if not surfaces.has(material):
+			continue
+		merged.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, surfaces[material])
+		var last := merged.get_surface_count() - 1
+		merged.surface_set_material(last, material)
+		merged.surface_set_name(last, material.resource_name)
+	return merged
+
+
+## Returns the solid of the JSON file at json_path after filling _materials, or null on failure.
+func _read_model(json_path: String) -> Variant:
 	var file := FileAccess.open(json_path, FileAccess.READ)
 	if file == null:
 		_fail(json_path, "cannot read, %s" % error_string(FileAccess.get_open_error()))
@@ -189,7 +250,211 @@ func build_csg(json_path: String) -> CSGShape3D:
 			return null
 	if not _build_materials(json.data.get("materials", {})):
 		return null
-	return _build_node(json.data["solid"], "solid")
+	return json.data["solid"]
+
+
+## Builds group and mirror as Node3D with their children, and any other node as a CSG tree.
+## Returns null on failure.
+func _build_part(data: Variant, location: String) -> Node3D:
+	if data is not Dictionary or data.get("type") not in ["group", "mirror"]:
+		var shape := _build_node(data, location)
+		if shape != null:
+			shape.set_meta(LOCATION_META, location)
+		return shape
+
+	if not _check_node(data, location, nodes[data["type"]]):
+		return null
+	var part := Node3D.new()
+	if data["type"] == "mirror":
+		var axes := 0
+		for axis: String in data["axes"]:
+			axes |= 1 << AXES.find(axis)
+		part.set_meta(MIRROR_META, axes)
+	var children: Array = data["nodes"]
+	for i: int in children.size():
+		var child := _build_part(children[i], "%s.nodes[%d]" % [location, i])
+		if child == null:
+			part.free()
+			return null
+		part.add_child(child, true)
+	_apply_common(part, data)
+	return part
+
+
+## Appends to shapes every CSG shape in node and its descendants that is not inside another CSG shape.
+func _find_csg_roots(node: Node, shapes: Array[CSGShape3D]) -> void:
+	if node is CSGShape3D:
+		shapes.append(node)
+		return
+	for child in node.get_children():
+		_find_csg_roots(child, shapes)
+
+
+## Returns a MeshInstance3D with the baked mesh of shape and the same name and transform, or null
+## if the shape is empty.
+func _bake_part(shape: CSGShape3D) -> MeshInstance3D:
+	var mesh := shape.bake_static_mesh()
+	if mesh == null or mesh.get_surface_count() == 0:
+		_fail(shape.get_meta(LOCATION_META), "the resulting shape is empty")
+		return null
+	var instance := MeshInstance3D.new()
+	instance.name = shape.name
+	instance.transform = shape.transform
+	instance.mesh = _sort_surfaces(mesh)
+	return instance
+
+
+## Puts instance in the place of node in the tree. node is removed but not freed.
+func _replace(node: Node, instance: Node) -> void:
+	var parent := node.get_parent()
+	var index := node.get_index()
+	var node_name := node.name
+	parent.remove_child(node)
+	parent.add_child(instance)
+	parent.move_child(instance, index)
+	instance.name = node_name
+
+
+## Adds the mirrored copies of the children of every mirror in node and its descendants, and removes
+## the mirror marks. Inner mirrors go first, so that outer mirrors copy their copies too.
+func _add_mirrored_copies(node: Node) -> void:
+	for child in node.get_children():
+		_add_mirrored_copies(child)
+	if not node.has_meta(MIRROR_META):
+		return
+	var originals := node.get_children()
+	for reflection in Mirror._reflections(node.get_meta(MIRROR_META)):
+		var suffix := ""
+		for i in 3:
+			if reflection.basis[i][i] < 0.0:
+				suffix += AXES[i]
+		for original in originals:
+			var copy: Node3D = original.duplicate()
+			_reflect(copy, reflection.basis)
+			copy.name = "%s_mirror_%s" % [original.name, suffix]
+			node.add_child(copy, true)
+	node.remove_meta(MIRROR_META)
+
+
+## Mirrors node and its descendants with reflection, a diagonal basis of 1 and -1, keeping every
+## transform free of reflection: each transform T becomes R * T * R, and each mesh is reflected.
+func _reflect(node: Node3D, reflection: Basis) -> void:
+	var mirror := Transform3D(reflection, Vector3.ZERO)
+	node.transform = mirror * node.transform * mirror
+	if node is MeshInstance3D:
+		node.mesh = _reflect_mesh(node.mesh, reflection)
+	for child: Node3D in node.get_children():
+		_reflect(child, reflection)
+
+
+## Returns a copy of mesh mirrored by reflection, with the triangles facing outward.
+func _reflect_mesh(mesh: ArrayMesh, reflection: Basis) -> ArrayMesh:
+	var scale := Vector3(reflection.x.x, reflection.y.y, reflection.z.z)
+	# Mirroring across two planes is a rotation, which keeps the facing.
+	var flips := reflection.determinant() < 0.0
+	var result := ArrayMesh.new()
+	for surface in mesh.get_surface_count():
+		var arrays := mesh.surface_get_arrays(surface)
+		var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		for i in vertices.size():
+			vertices[i] *= scale
+		arrays[Mesh.ARRAY_VERTEX] = vertices
+		if arrays[Mesh.ARRAY_NORMAL] != null:
+			var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+			for i in normals.size():
+				normals[i] *= scale
+			arrays[Mesh.ARRAY_NORMAL] = normals
+		if arrays[Mesh.ARRAY_TANGENT] != null:
+			# The binormal is cross(normal, tangent) * w, so w flips with the facing to stay mirrored.
+			var tangents: PackedFloat32Array = arrays[Mesh.ARRAY_TANGENT]
+			for i in range(0, tangents.size(), 4):
+				for axis in 3:
+					tangents[i + axis] *= scale[axis]
+				if flips:
+					tangents[i + 3] = -tangents[i + 3]
+			arrays[Mesh.ARRAY_TANGENT] = tangents
+		if flips:
+			var indices := PackedInt32Array()
+			if arrays[Mesh.ARRAY_INDEX] != null:
+				indices = arrays[Mesh.ARRAY_INDEX]
+			else:
+				indices = PackedInt32Array(range(vertices.size()))
+			for i in range(0, indices.size(), 3):
+				var second := indices[i + 1]
+				indices[i + 1] = indices[i + 2]
+				indices[i + 2] = second
+			arrays[Mesh.ARRAY_INDEX] = indices
+		result.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		result.surface_set_material(surface, mesh.surface_get_material(surface))
+		result.surface_set_name(surface, mesh.surface_get_name(surface))
+	return result
+
+
+## Appends every surface of the MeshInstance3D nodes in node and its descendants to the surface
+## arrays of its material in surfaces, moved by transform and the transforms below node.
+## transform must not mirror.
+func _append_parts(node: Node3D, transform: Transform3D, surfaces: Dictionary) -> void:
+	if node is MeshInstance3D:
+		for surface in node.mesh.get_surface_count():
+			var material: Material = node.mesh.surface_get_material(surface)
+			if not surfaces.has(material):
+				surfaces[material] = _empty_arrays()
+			_append_arrays(surfaces[material], node.mesh.surface_get_arrays(surface), transform)
+	for child: Node3D in node.get_children():
+		_append_parts(child, transform * child.transform, surfaces)
+
+
+## Returns surface arrays with no triangles, with vertices, normals, tangents, UVs and indices.
+func _empty_arrays() -> Array:
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = PackedVector3Array()
+	arrays[Mesh.ARRAY_NORMAL] = PackedVector3Array()
+	arrays[Mesh.ARRAY_TANGENT] = PackedFloat32Array()
+	arrays[Mesh.ARRAY_TEX_UV] = PackedVector2Array()
+	arrays[Mesh.ARRAY_INDEX] = PackedInt32Array()
+	return arrays
+
+
+## Appends the triangles of the surface arrays source to target, moved by transform.
+## A source without normals, tangents or UVs gets zeros, and one without indices gets one per vertex.
+func _append_arrays(target: Array, source: Array, transform: Transform3D) -> void:
+	var vertices: PackedVector3Array = target[Mesh.ARRAY_VERTEX]
+	var normals: PackedVector3Array = target[Mesh.ARRAY_NORMAL]
+	var tangents: PackedFloat32Array = target[Mesh.ARRAY_TANGENT]
+	var uvs: PackedVector2Array = target[Mesh.ARRAY_TEX_UV]
+	var indices: PackedInt32Array = target[Mesh.ARRAY_INDEX]
+	var offset := vertices.size()
+	var count: int = source[Mesh.ARRAY_VERTEX].size()
+	for vertex: Vector3 in source[Mesh.ARRAY_VERTEX]:
+		vertices.append(transform * vertex)
+	if source[Mesh.ARRAY_NORMAL] != null:
+		for normal: Vector3 in source[Mesh.ARRAY_NORMAL]:
+			normals.append((transform.basis * normal).normalized())
+	else:
+		normals.resize(offset + count)
+	if source[Mesh.ARRAY_TANGENT] != null:
+		var source_tangents: PackedFloat32Array = source[Mesh.ARRAY_TANGENT]
+		for i in range(0, source_tangents.size(), 4):
+			var tangent := transform.basis * Vector3(source_tangents[i], source_tangents[i + 1], source_tangents[i + 2])
+			tangents.append_array([tangent.x, tangent.y, tangent.z, source_tangents[i + 3]])
+	else:
+		tangents.resize((offset + count) * 4)
+	if source[Mesh.ARRAY_TEX_UV] != null:
+		uvs.append_array(source[Mesh.ARRAY_TEX_UV])
+	else:
+		uvs.resize(offset + count)
+	if source[Mesh.ARRAY_INDEX] != null:
+		for index: int in source[Mesh.ARRAY_INDEX]:
+			indices.append(offset + index)
+	else:
+		for index in count:
+			indices.append(offset + index)
+	target[Mesh.ARRAY_VERTEX] = vertices
+	target[Mesh.ARRAY_NORMAL] = normals
+	target[Mesh.ARRAY_TANGENT] = tangents
+	target[Mesh.ARRAY_TEX_UV] = uvs
+	target[Mesh.ARRAY_INDEX] = indices
 
 
 ## Fills _materials with one material per name in the JSON materials list.
@@ -231,26 +496,8 @@ func save_scene(scene_root: Node, path: String) -> bool:
 	return _save(scene, path)
 
 
-## Computes the CSG tree and returns it as a mesh, or null on failure.
-## Each surface is named after its material. The surfaces follow the order of the JSON materials
-## list, and the default material comes last.
-func bake_mesh(scene_tree: SceneTree, csg_root: CSGShape3D) -> ArrayMesh:
-	error = ""
-	# Wrap the tree in an identity combiner: baking drops the transform of the topmost node.
-	# Then wait a frame, because CSG shapes update deferred and only inside the scene tree.
-	var wrapper := CSGCombiner3D.new()
-	wrapper.add_child(csg_root)
-	scene_tree.root.add_child(wrapper)
-	await scene_tree.process_frame
-	var mesh := wrapper.bake_static_mesh()
-	wrapper.remove_child(csg_root)
-	wrapper.free()
-	if mesh == null or mesh.get_surface_count() == 0:
-		_fail("solid", "the resulting shape is empty")
-		return null
-	return _sort_surfaces(mesh)
-
-
+## Returns mesh with its surfaces in the order of the JSON materials list, the default material last,
+## each named after its material.
 func _sort_surfaces(mesh: ArrayMesh) -> ArrayMesh:
 	var surfaces := {}
 	for surface in mesh.get_surface_count():
@@ -272,18 +519,14 @@ func save_resource(resource: Resource, path: String) -> bool:
 	return _save(resource, path)
 
 
-## Saves mesh as a glTF file with one node named model_name. The extension of path picks .glb or .gltf.
-func save_gltf(model_name: String, mesh: ArrayMesh, path: String) -> bool:
+## Saves the parts tree as a glTF file, one glTF node per node. The extension of path picks .glb or .gltf.
+func save_gltf(tree: Node3D, path: String) -> bool:
 	error = ""
-	var instance := MeshInstance3D.new()
-	instance.name = model_name
-	instance.mesh = mesh
 	var document := GLTFDocument.new()
 	var state := GLTFState.new()
-	var result := document.append_from_scene(instance, state)
+	var result := document.append_from_scene(tree, state)
 	if result == OK:
 		result = document.write_to_filesystem(state, path)
-	instance.free()
 	if result != OK:
 		_fail(path, "cannot save the glTF file, %s" % error_string(result))
 	return result == OK
