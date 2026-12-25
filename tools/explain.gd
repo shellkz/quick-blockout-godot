@@ -29,7 +29,10 @@ Fix that spot and build again.
 WORLD
 - Units are meters. y is up; the ground is y = 0. The model's front faces +z.
 - Every shape is centered on its own origin; position moves its center. To stand a shape on the
-  ground, set its center y to half its height.
+  ground, set its center y to half its height. extrude is the exception: its points are used as
+  written, and only its thickness is centered.
+- rotation turns a shape about its origin. Draw an extrude outline near [0, 0] if it will be
+  rotated, or it swings away.
 - position and rotation of a child are relative to its parent's origin.
 
 FILE
@@ -81,6 +84,7 @@ static func text() -> String:
 	var builder := Builder.new()
 	var parts: Array[String] = [INTRO]
 	parts.append(_types(builder.types))
+	parts.append(_outline_shapes(Builder.OUTLINE_SHAPES))
 	parts.append("FIELDS OF EVERY NODE\n%s\n" % _fields(Builder.COMMON_FIELDS, "  "))
 	parts.append("FIELDS OF EVERY NODE PLACED BY FROM / TO\n%s\n" % _fields(Builder.SPAN_COMMON_FIELDS, "  "))
 	parts.append(_nodes(builder.nodes))
@@ -93,6 +97,17 @@ static func _types(types: Dictionary) -> String:
 	var lines: Array[String] = ["VALUE TYPES"]
 	for type_name: String in types:
 		lines.append("  %-9s %s" % [type_name, types[type_name].description])
+	return "\n".join(lines) + "\n"
+
+
+static func _outline_shapes(shapes: Dictionary) -> String:
+	var lines: Array[String] = [
+		"OUTLINE SHAPES: a polygon can be one of these objects instead of points, centered on [0, 0];",
+		"move it with the node's position, such as \"polygon\": {\"rect\": [0.3, 0.2], \"radius\": 0.05}",
+	]
+	for shape_name: String in shapes:
+		lines.append("  %s: %s" % [shape_name, shapes[shape_name].description])
+		lines.append(_fields(shapes[shape_name].fields, "    "))
 	return "\n".join(lines) + "\n"
 
 

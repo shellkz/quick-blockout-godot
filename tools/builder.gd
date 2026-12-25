@@ -10,6 +10,9 @@ const Paint = preload("res://scripts/csg/csg_paint_3d.gd")
 const LOCATION_META := &"location"
 ## Meta of a mirror Node3D: the axes to mirror its children across, as in CSGMirror3D.axes.
 const MIRROR_META := &"mirror_axes"
+## Meta of a shape whose mesh is not centered: the transform that centers it, applied after the
+## transform from the JSON.
+const LOCAL_OFFSET_META := &"local_offset"
 
 const AXES: Array[String] = ["x", "y", "z"]
 const DEFAULT_SEGMENTS := 12
@@ -53,6 +56,26 @@ const TOP_RADIUS := {"type": "number", "min": 0, "description": "Radius of the t
 const BOTTOM := {"type": "vec2", "required": true, "above": 0, "description": "[width, depth] of the bottom"}
 const TOP := {"type": "vec2", "required": true, "min": 0, "description": "[width, depth] of the top"}
 
+## Shapes that a polygon field can take instead of points, centered on [0, 0]. The key of the
+## field that names the shape is the shape's name, such as {"circle": 0.1}.
+const OUTLINE_SHAPES := {
+	"circle": {
+		"description": "A circle, or a regular polygon with few segments.",
+		"fields": {
+			"circle": {"type": "number", "required": true, "above": 0, "description": "Radius"},
+			"segments": {"type": "count", "min": 3, "default": DEFAULT_SEGMENTS, "description": "Number of sides"},
+		},
+	},
+	"rect": {
+		"description": "A rectangle, with rounded corners if radius is more than 0.",
+		"fields": {
+			"rect": {"type": "vec2", "required": true, "above": 0, "description": "[width, height]"},
+			"radius": {"type": "number", "min": 0, "default": 0, "description": "Corner radius, at most half the shorter side"},
+			"segments": {"type": "count", "min": 1, "default": 4, "description": "Number of edges on each rounded corner"},
+		},
+	},
+}
+
 var error := ""
 
 ## Value types of fields.
@@ -66,6 +89,7 @@ var types := {
 	"color": {"description": "\"#rrggbb\"", "check": _check_color},
 	"material": {"description": "a name in materials", "check": _check_material},
 	"axes": {"description": "an array of \"x\", \"y\", \"z\", not empty, no repeats", "check": _check_axes},
+	"polygon": {"description": "an array of at least 3 points [x, y], in order around the outline, not crossing itself; or a shape from OUTLINE SHAPES", "check": _check_polygon},
 	"node": {"description": "a node", "check": _check_object},
 	"nodes": {"description": "a non-empty array of nodes", "check": _check_nodes},
 }
@@ -135,6 +159,15 @@ var nodes := {
 			"material": SHAPE_MATERIAL,
 		},
 		"build": _build_frustum,
+	},
+	"extrude": {
+		"description": "A flat outline in the xy plane, made thick along z. Points are used as written: [0, 0] is the node's origin, and only the thickness is centered (z from -depth/2 to depth/2). A shape from OUTLINE SHAPES is centered on [0, 0]. The outline may be concave. For door and window holes with odd shapes, signs, L-shaped seats, stair sides, eaves.",
+		"fields": {
+			"polygon": {"type": "polygon", "required": true, "description": "The outline: [x, y] points in order around it, or a shape from OUTLINE SHAPES"},
+			"depth": {"type": "number", "required": true, "above": 0, "description": "Thickness along z"},
+			"material": SHAPE_MATERIAL,
+		},
+		"build": _build_extrude,
 	},
 	"group": {
 		"description": "Its children, moved and rotated as one piece. Child coordinates are relative to the group's origin. Inside subtract or paint, the children are joined into one shape; elsewhere they stay separate parts that may overlap.",
@@ -569,6 +602,9 @@ func _build_node(data: Variant, location: String) -> CSGShape3D:
 		return null
 	var node: CSGShape3D = definition.build.call(data, location)
 	_apply_common(node, data)
+	if node.has_meta(LOCAL_OFFSET_META):
+		node.transform *= node.get_meta(LOCAL_OFFSET_META)
+		node.remove_meta(LOCAL_OFFSET_META)
 
 	if error != "":
 		node.free()
@@ -686,6 +722,60 @@ func _check_axes(value: Variant, _field: Dictionary) -> String:
 	return "must be an array of \"x\", \"y\", \"z\", not empty, no repeats"
 
 
+## Checks that value is at least 3 distinct points with an area, whose edges only meet their neighbors.
+func _check_polygon(value: Variant, _field: Dictionary) -> String:
+	if value is Dictionary:
+		return _check_outline_shape(value)
+	if value is not Array or value.size() < 3:
+		return "must be an array of at least 3 points [x, y]"
+	for point: Variant in value:
+		if point is not Array or point.size() != 2 or not point.all(_is_number):
+			return "each point must be 2 numbers [x, y]"
+	var points := _to_polygon(value)
+	for i in points.size():
+		if points[i].is_equal_approx(points[(i + 1) % points.size()]):
+			return "point %d is the same as the next one" % i
+	var count := points.size()
+	for i in count:
+		for j in range(i + 2, count):
+			# Edges i and i + 1 share a point, and so do the last edge and the first.
+			if i == 0 and j == count - 1:
+				continue
+			var crossing: Variant = Geometry2D.segment_intersects_segment(
+					points[i], points[(i + 1) % count], points[j], points[(j + 1) % count])
+			if crossing != null:
+				return "the edge from point %d crosses the edge from point %d" % [i, j]
+	if is_zero_approx(_polygon_area(points)):
+		return "the outline has no area"
+	return ""
+
+
+## Checks that value names exactly one shape of OUTLINE_SHAPES and has valid fields for it.
+func _check_outline_shape(value: Dictionary) -> String:
+	var names := OUTLINE_SHAPES.keys().filter(func(shape: String) -> bool: return value.has(shape))
+	if names.size() != 1:
+		return "must be points, or an object with one of %s" % ", ".join(OUTLINE_SHAPES.keys())
+	var fields: Dictionary = OUTLINE_SHAPES[names[0]].fields
+	for key: String in value:
+		if not fields.has(key):
+			return "%s: unknown field" % key
+	for key: String in fields:
+		if value.has(key):
+			var reason: String = types[fields[key].type].check.call(value[key], fields[key])
+			if reason != "":
+				return "%s: %s" % [key, reason]
+	if names[0] == "rect" and value.get("radius", 0) > minf(value["rect"][0], value["rect"][1]) / 2.0:
+		return "radius: must be at most half the shorter side of rect"
+	return ""
+
+
+func _polygon_area(points: PackedVector2Array) -> float:
+	var twice := 0.0
+	for i in points.size():
+		twice += points[i].cross(points[(i + 1) % points.size()])
+	return twice / 2.0
+
+
 func _check_object(value: Variant, _field: Dictionary) -> String:
 	return "" if value is Dictionary else "must be an object"
 
@@ -745,6 +835,18 @@ func _build_frustum(data: Dictionary, _location: String) -> CSGShape3D:
 	mesh.height = _to_length(data)
 	mesh.top_offset = _to_vector2(data.get("topOffset", [0, 0]))
 	return _mesh_node(mesh, data)
+
+
+## Builds a CSGPolygon3D that extrudes the polygon, centered on z = 0.
+func _build_extrude(data: Dictionary, _location: String) -> CSGShape3D:
+	var node := CSGPolygon3D.new()
+	node.mode = CSGPolygon3D.MODE_DEPTH
+	node.polygon = _to_polygon(data["polygon"])
+	node.depth = data["depth"]
+	node.material = _materials[data["material"]] if data.has("material") else _default_material
+	# CSGPolygon3D grows from z = 0 to -depth.
+	node.set_meta(LOCAL_OFFSET_META, Transform3D(Basis(), Vector3(0, 0, node.depth / 2.0)))
+	return node
 
 
 func _mesh_node(mesh: Mesh, data: Dictionary) -> CSGMesh3D:
@@ -834,6 +936,45 @@ func _between(from: Vector3, to: Vector3) -> Transform3D:
 
 func _to_vector2(value: Array) -> Vector2:
 	return Vector2(value[0], value[1])
+
+
+## Returns the points of a polygon field: its points, or the outline of its shape.
+func _to_polygon(value: Variant) -> PackedVector2Array:
+	if value is Dictionary:
+		return _circle_points(value) if value.has("circle") else _rect_points(value)
+	var points := PackedVector2Array()
+	for point: Array in value:
+		points.append(_to_vector2(point))
+	return points
+
+
+func _circle_points(data: Dictionary) -> PackedVector2Array:
+	var points := PackedVector2Array()
+	var segments := int(data.get("segments", DEFAULT_SEGMENTS))
+	for i in segments:
+		points.append(Vector2.from_angle(TAU * i / segments) * data["circle"])
+	return points
+
+
+## Returns the corners of a rect, each replaced by an arc when it has a radius, counter-clockwise.
+func _rect_points(data: Dictionary) -> PackedVector2Array:
+	var half := _to_vector2(data["rect"]) / 2.0
+	var radius: float = data.get("radius", 0)
+	var segments := int(data.get("segments", 4)) if radius > 0 else 0
+	var points := PackedVector2Array()
+	var corners := [Vector2(1, 1), Vector2(-1, 1), Vector2(-1, -1), Vector2(1, -1)]
+	for corner_index in corners.size():
+		var corner: Vector2 = corners[corner_index]
+		var center := (half - Vector2(radius, radius)) * corner
+		for i in segments + 1:
+			var angle := PI / 2.0 * (corner_index + float(i) / maxi(segments, 1))
+			var point := center + Vector2.from_angle(angle) * radius
+			# A radius of half a side makes the arcs of neighboring corners meet at one point.
+			if points.is_empty() or not point.is_equal_approx(points[-1]):
+				points.append(point)
+	if points.size() > 1 and points[0].is_equal_approx(points[-1]):
+		points.remove_at(points.size() - 1)
+	return points
 
 
 func _to_vector3(value: Array) -> Vector3:

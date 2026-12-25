@@ -44,15 +44,57 @@
 quick-blockout x.json --gltf --preview
 ```
 
-- [x] 疊加：group、mirror 不做布林運算，直接把零件疊在一起，每個零件保持乾淨的形狀。輸出成模型時，每個零件是獨立的節點，階層照 JSON 的 group，方便在 3D 軟體裡編輯；只有 subtract、paint 這種需要布林運算的結果才合成一個 mesh
+- [x] 疊加：group、mirror 不做布林運算，直接把零件疊在一起。
 
-## v0.4.0 Reference Model
+## v0.4.0 More Nodes
+
+- [x] 截面 extrude：給一組 2D 點當截面，拉出一段厚度；支援凹多邊形。例如門窗洞、廣告橫條、L 形座椅、三角吊環、屋簷、樓梯側面
+- [ ] 截面沿路徑掃過（sweep）：截面沿一串 3D 點掃過，路徑可以封閉。例如扶桿、座椅扶手、水管、欄杆；封閉路徑可以做窗框、膠條、連接框
+- [ ] 截面旋轉（spin）：截面繞 y 軸轉一圈或一段角度，x 是離軸的距離，y 是高度。例如寶特瓶、花盆、碗、燈罩、輪胎、圓環；比疊很多個 cylinder 乾淨，中空和壁厚直接寫在截面裡，不用 subtract
+- [ ] 等距重複（array）：給數量和間距，重複同一組子節點，例如 `count: 4, step: [0.46, 0, 0]`。例如吊環、天花板燈、座位凹槽、柵欄、窗戶、階梯
+
+做法：extrude、sweep、spin 都用 `CSGPolygon3D`，分別是 `MODE_DEPTH`、`MODE_PATH`、`MODE_SPIN`。截面先由 LLM 直接寫點，不提供圓角矩形這類預設形狀。
+
+```
+extrude: CSGPolygon3D（polygon、depth）
+sweep:   CSGPolygon3D（polygon，path_local = true，path_node 指向子節點）
+           Path3D（curve = JSON 的 path 點）
+spin:    CSGPolygon3D（polygon、spin_degrees、spin_sides）
+```
+
+注意：
+- extrude 的截面在 XY 平面，Godot 從 z = 0 往 -z 長出 depth；要以原點置中，就把 `depth / 2` 的位移併進節點自己的 transform。explain 要寫清楚 2D 座標對應哪兩個軸。
+- sweep 的 `path_local` 要設成 true：路徑的點相對於 CSGPolygon3D，Path3D 自己的 transform 不用。中間不能多包一層 Node3D，否則在 `subtract` 裡會變成獨立的 CSG tree，不能當切割體。
+- sweep 沿曲線取樣，急轉角會擠在一起；Godot 沒有尖角（miter）、斜切（bevel）的選項，要的話得自己在轉角插點。JSON 只寫轉角和半徑，例如每個點寫成 [x, y, z, r]
+- spin 的截面不能跨過軸（x < 0），否則會自我穿插，要報錯。
+- 截面不能自我交叉。三種都要能當 `subtract` 的切割體。
+- array 要能放在 `subtract` 裡，一次切出多個洞；最好可以選擇以原點置中排列。
+- 之後可以加截面的圓角（每個點寫成 `[x, y, r]`）和預設形狀。
+
+## v0.5.0 Reference Model
 
 - [ ] 引用另一個模型：例如車子引用輪胎，不用重複描述同樣的形狀
 - [ ] 被引用的模型修改後，引用它的模型也會跟著更新
 - [ ] 一次 build 多個模型，或直接指定模型資料夾
 
-## v0.5.0 Human Editing
+做法：build 時把被引用模型的 JSON 展開進來，像 `#include` 一樣，結果是一份完整的模型。被引用的模型改了，用到它的模型要重新 build，靠批次 build 和相依追蹤補上。
+
+| | instance 場景 | 展開 JSON（採用） |
+|---|---|---|
+| 被引用的模型改了 | 自動反映 | 要重新 build |
+| 在 subtract、paint 裡 | 不行 | 可以 |
+| `.mesh` | 不含被引用的模型，多一個 draw call | 合併成一個 |
+| glb | 被引用的模型被複製進去，不會連動 | 本來就完整 |
+| `.tscn` | ref 增減時要改結構，和「已存在就不動」衝突 | 不變 |
+| 在 `.tscn` 裡改的材質、碰撞 | 會帶過去 | 不會 |
+| mirror 一個 ref | 負縮放，碰撞形狀不支援 | 照一般零件處理 |
+
+注意：
+- 材質名稱：兩個模型都有 `wood` 時，要決定共用還是分開，也要維持材質順序。
+- 錯誤訊息要指到被引用模型的檔案和位置。
+- 要偵測循環引用。
+
+## v0.6.0 Human Editing
 
 - [ ] LLM 比較 CSG 場景修改前後的差異，再去改 JSON：使用者可以直接在 Godot 裡調整形狀
 - [ ] 把 CSG 場景匯出回 JSON：手動調整的結果可以直接保留，不用經過 LLM
@@ -68,6 +110,11 @@ quick-blockout x.json --gltf --preview
 **形狀**
 
 - [ ] 交集：只留下形狀重疊的部分
+
+**預覽**
+
+- [ ] 剖面預覽：指定軸和位置，切掉一側再算圖，切面用醒目的顏色標示；只影響預覽，不改 mesh。用來檢查車廂和房間內部、牆厚、接縫深度、零件有沒有重疊或空隙，例如 `--section z=0`
+- [ ] 不同角度的預覽：可以指定視角，包含從下往上、正上方、背面和自訂角度，也可以拉近到指定範圍。用來檢查天花板燈、桌底、背面，以及整體預覽中太小的細節，例如 `--view below`、`--view 45,-30`、`--focus x,y,z,size`
 
 **材質與貼圖**
 
