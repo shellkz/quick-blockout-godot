@@ -29,10 +29,10 @@ Fix that spot and build again.
 WORLD
 - Units are meters. y is up; the ground is y = 0. The model's front faces +z.
 - Every shape is centered on its own origin; position moves its center. To stand a shape on the
-  ground, set its center y to half its height. extrude is the exception: its points are used as
-  written, and only its thickness is centered.
-- rotation turns a shape about its origin. Draw an extrude outline near [0, 0] if it will be
-  rotated, or it swings away.
+  ground, set its center y to half its height. extrude and sweep are the exceptions: their points
+  are used as written; only the thickness of an extrude is centered.
+- rotation turns a shape about its origin. Draw extrude and sweep points near the origin if they
+  will be rotated, or they swing away.
 - position and rotation of a child are relative to its parent's origin.
 
 FILE
@@ -104,7 +104,7 @@ static func _types(types: Dictionary) -> String:
 
 static func _outline_shapes(shapes: Dictionary) -> String:
 	var lines: Array[String] = [
-		"OUTLINE SHAPES: a polygon can be one of these objects instead of points, centered on [0, 0];",
+		"OUTLINE SHAPES: a polygon or path can be one of these objects instead of points, centered on [0, 0];",
 		"move it with the node's position, such as \"polygon\": {\"rect\": [0.3, 0.2], \"radius\": 0.05}",
 	]
 	for shape_name: String in shapes:

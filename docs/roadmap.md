@@ -49,23 +49,34 @@ quick-blockout x.json --gltf --preview
 ## v0.4.0 More Nodes
 
 - [x] 截面 extrude：給一組 2D 點當截面，拉出一段厚度；支援凹多邊形。例如門窗洞、廣告橫條、L 形座椅、三角吊環、屋簷、樓梯側面
-- [ ] 截面沿路徑掃過（sweep）：截面沿一串 3D 點掃過，路徑可以封閉。例如扶桿、座椅扶手、水管、欄杆；封閉路徑可以做窗框、膠條、連接框
+- [x] 截面沿路徑掃過（sweep）：截面沿一串 3D 點掃過，路徑可以封閉，轉角是斜接，可以有圓角。例如扶桿、座椅扶手、水管、欄杆
 - [ ] 截面旋轉（spin）：截面繞 y 軸轉一圈或一段角度，x 是離軸的距離，y 是高度。例如寶特瓶、花盆、碗、燈罩、輪胎、圓環；比疊很多個 cylinder 乾淨，中空和壁厚直接寫在截面裡，不用 subtract
 - [ ] 等距重複（array）：給數量和間距，重複同一組子節點，例如 `count: 4, step: [0.46, 0, 0]`。例如吊環、天花板燈、座位凹槽、柵欄、窗戶、階梯
 
-做法：sweep、spin 用 `CSGPolygon3D` 的 `MODE_PATH`、`MODE_SPIN`。extrude 改用自己產生的 mesh（`scripts/csg/extrude_mesh.gd`，和 frustum 一樣是 `CSGMesh3D`），因為 `subtract` 裡的 mirror（`CSGMirror3D`）只能複製 `CSGMesh3D`，CSGPolygon3D 的鏡像複本會不見；sweep、spin 也會遇到同樣的問題。截面可以直接寫點，或用 `circle`、`rect`（可以有圓角）。
+做法：spin 用 `CSGPolygon3D` 的 `MODE_SPIN`。extrude、sweep 用自己產生的 mesh（`scripts/csg/extrude_mesh.gd`、`sweep_mesh.gd`，和 frustum 一樣是 `CSGMesh3D`），因為 `subtract` 裡的 mirror（`CSGMirror3D`）只能複製 `CSGMesh3D`，CSGPolygon3D 的鏡像複本會不見；spin 也會遇到同樣的問題。截面可以直接寫點，或用 `circle`、`rect`（可以有圓角）。
 
 ```
 extrude: CSGMesh3D（ExtrudeMesh：polygon、depth，厚度沿 z 置中）
-sweep:   CSGPolygon3D（polygon，path_local = true，path_node 指向子節點）
-           Path3D（curve = JSON 的 path 點）
+sweep:   CSGMesh3D（SweepMesh：polygon、path、closed、corner_radius、corner_segments）
 spin:    CSGPolygon3D（polygon、spin_degrees、spin_sides）
 ```
 
 注意：
 - extrude 的點照寫的位置用，只有厚度沿 z 置中；`circle`、`rect` 以 [0, 0] 為中心，用 `position` 移動。
-- sweep 的 `path_local` 要設成 true：路徑的點相對於 CSGPolygon3D，Path3D 自己的 transform 不用。中間不能多包一層 Node3D，否則在 `subtract` 裡會變成獨立的 CSG tree，不能當切割體。
-- sweep 沿曲線取樣，急轉角會擠在一起；Godot 沒有尖角（miter）、斜切（bevel）的選項，要的話得自己在轉角插點。JSON 只寫轉角和半徑，例如每個點寫成 [x, y, z, r]
+- sweep 不用 CSGPolygon3D 的路徑模式：它沿曲線取樣，轉角只照當地切線轉，90° 角會變窄或扭到，沒有斜接（miter）。SweepMesh 自己算：
+  - 每個轉角的截面放在兩段的角平分面上（把前一段的截面沿前進方向投影到這個面），厚度不會變窄，接縫是乾淨的斜角。
+  - 截面方向沿路徑平行移動，不會扭轉。截面的 y 一開始朝上（點路徑是 +y，路徑剛好垂直時改 +z；形狀路徑是 +z），x 是沿路徑前進時的右手邊；形狀路徑是逆時針，所以 x 朝外。
+  - 開放路徑兩端加端蓋（三角化截面）；封閉路徑沒有端蓋，起點也當轉角斜接。
+  - 不用 Curve3D：JSON 直接給點，圓角靠在轉角插圓弧點。
+- sweep 的 JSON：
+  ```json
+  {"type": "sweep", "polygon": {"circle": 0.02}, "path": [[0, 0, 0], [0, 1, 0], [0.3, 1, 0]], "cornerRadius": 0.05}
+  {"type": "sweep", "polygon": {"rect": [0.08, 0.05]}, "path": {"rect": [1.2, 1.5], "radius": 0.1}}
+  ```
+  - `polygon`：截面，和 extrude 同一個型別，也能用 `circle`、`rect`。截面的 [0, 0] 在路徑線上：以 [0, 0] 為中心時路徑是中線；點寫成 x 從 0 到寬度時，整條長在路徑右手邊（形狀路徑就是外側），path 可以直接寫洞口尺寸。
+  - `path`：至少 2 個 [x, y, z] 點，或 OUTLINE SHAPES 的形狀（xy 平面、以原點為中心、封閉），用 `position`、`rotation` 移動。
+  - `closed`：點路徑是否封閉，預設 false。`cornerRadius`、`cornerSegments`：點路徑每個轉角的圓角半徑和段數；轉角兩邊的段太短時半徑會縮小。這三個不能和形狀路徑一起用。
+  - 相鄰的點不能重疊，路徑不能原地折返。截面太大、轉角太急時網格會自我穿插，不會報錯。
 - spin 的截面不能跨過軸（x < 0），否則會自我穿插，要報錯。
 - 截面不能自我交叉。三種都要能當 `subtract` 的切割體。
 - array 要能放在 `subtract` 裡，一次切出多個洞；最好可以選擇以原點置中排列。

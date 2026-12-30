@@ -6,6 +6,7 @@ const Extrude = preload("res://scripts/csg/extrude_mesh.gd")
 const Frustum = preload("res://scripts/csg/frustum_mesh.gd")
 const Mirror = preload("res://scripts/csg/csg_mirror_3d.gd")
 const Paint = preload("res://scripts/csg/csg_paint_3d.gd")
+const Sweep = preload("res://scripts/csg/sweep_mesh.gd")
 
 ## Meta of a CSG root: its location in the JSON, for errors.
 const LOCATION_META := &"location"
@@ -54,7 +55,7 @@ const TOP_RADIUS := {"type": "number", "min": 0, "description": "Radius of the t
 const BOTTOM := {"type": "vec2", "required": true, "above": 0, "description": "[width, depth] of the bottom"}
 const TOP := {"type": "vec2", "required": true, "min": 0, "description": "[width, depth] of the top"}
 
-## Shapes that a polygon field can take instead of points, centered on [0, 0]. The key of the
+## Shapes that a polygon or path field can take instead of points, centered on [0, 0]. The key of the
 ## field that names the shape is the shape's name, such as {"circle": 0.1}.
 const OUTLINE_SHAPES := {
 	"circle": {
@@ -81,6 +82,7 @@ var error := ""
 var types := {
 	"number": {"description": "a number", "check": _check_number},
 	"count": {"description": "a whole number", "check": _check_count},
+	"bool": {"description": "true or false", "check": _check_bool},
 	"vec2": {"description": "an array of 2 numbers", "check": _check_vector.bind(2)},
 	"vec3": {"description": "an array of 3 numbers [x, y, z]", "check": _check_vector.bind(3)},
 	"text": {"description": "a non-empty string", "check": _check_text},
@@ -88,6 +90,7 @@ var types := {
 	"material": {"description": "a name in materials", "check": _check_material},
 	"axes": {"description": "an array of \"x\", \"y\", \"z\", not empty, no repeats", "check": _check_axes},
 	"polygon": {"description": "an array of at least 3 points [x, y], in order around the outline, not crossing itself; or a shape from OUTLINE SHAPES", "check": _check_polygon},
+	"path": {"description": "an array of at least 2 points [x, y, z], neighbors not the same, not turning straight back; or a shape from OUTLINE SHAPES, in the xy plane and closed", "check": _check_path},
 	"node": {"description": "a node", "check": _check_object},
 	"nodes": {"description": "a non-empty array of nodes", "check": _check_nodes},
 }
@@ -166,6 +169,19 @@ var nodes := {
 			"material": SHAPE_MATERIAL,
 		},
 		"build": _build_extrude,
+	},
+	"sweep": {
+		"description": "A cross-section (polygon) swept along a path; corners are mitered, so a square section keeps its thickness. The section's [0, 0] is on the path: center it for a path through the middle, or draw it from x = 0 to keep it on one side. Section y starts pointing up (+y; +z if the path starts vertical) and x is on the right when walking along the path; both turn with the path. A path shape lies in the xy plane around the origin, goes counter-clockwise and is closed; section x points outward and y along +z, so a frame around a window hole uses the hole's size as the path and a section from x = 0. For pipes, handrails, rails, window and door frames, rims, gaskets.",
+		"fields": {
+			"polygon": {"type": "polygon", "required": true, "description": "The cross-section: [x, y] points in order around it, or a shape from OUTLINE SHAPES"},
+			"path": {"type": "path", "required": true, "description": "The points to sweep along, or a shape from OUTLINE SHAPES"},
+			"closed": {"type": "bool", "default": "false", "description": "Joins the last point back to the first; only for a path of points"},
+			"cornerRadius": {"type": "number", "min": 0, "default": 0, "description": "Rounds each corner of a path of points; smaller where the segments are too short"},
+			"cornerSegments": {"type": "count", "min": 1, "default": 4, "description": "Number of edges on each rounded corner"},
+			"material": SHAPE_MATERIAL,
+		},
+		"check": _check_sweep,
+		"build": _build_sweep,
 	},
 	"group": {
 		"description": "Its children, moved and rotated as one piece. Child coordinates are relative to the group's origin. Inside subtract or paint, the children are joined into one shape; elsewhere they stay separate parts that may overlap.",
@@ -717,6 +733,60 @@ func _check_axes(value: Variant, _field: Dictionary) -> String:
 	return "must be an array of \"x\", \"y\", \"z\", not empty, no repeats"
 
 
+func _check_bool(value: Variant, _field: Dictionary) -> String:
+	return "" if value is bool else "must be true or false"
+
+
+## Checks that value is at least 2 points that are not the same as their neighbors and do not turn straight back.
+func _check_path(value: Variant, _field: Dictionary) -> String:
+	if value is Dictionary:
+		return _check_outline_shape(value)
+	if value is not Array or value.size() < 2:
+		return "must be an array of at least 2 points [x, y, z]"
+	for point: Variant in value:
+		if point is not Array or point.size() != 3 or not point.all(_is_number):
+			return "each point must be 3 numbers [x, y, z]"
+	var points := _to_path(value)
+	for i in points.size() - 1:
+		if points[i].is_equal_approx(points[i + 1]):
+			return "point %d is the same as the next one" % i
+	for i in range(1, points.size() - 1):
+		if _turns_back(points[i - 1], points[i], points[i + 1]):
+			return "the path turns straight back at point %d" % i
+	return ""
+
+
+## Checks that closed, cornerRadius and cornerSegments go with a path of points, and that a closed path can join its ends.
+func _check_sweep(data: Dictionary, location: String) -> bool:
+	var path: Variant = data.get("path")
+	if path is Dictionary:
+		for key: String in ["closed", "cornerRadius", "cornerSegments"]:
+			if data.has(key):
+				_fail("%s.%s" % [location, key], "only works with a path of points; a path shape is always closed and keeps its own corners")
+				return false
+	var closed: Variant = data.get("closed", false)
+	if path is not Array or closed is not bool or not closed or _check_path(path, {}) != "":
+		return true
+	var points := _to_path(path)
+	var count := points.size()
+	if count < 3:
+		_fail(location + ".path", "a closed path needs at least 3 points")
+		return false
+	if points[0].is_equal_approx(points[-1]):
+		_fail(location + ".path", "the last point is the same as the first; a closed path joins them by itself")
+		return false
+	for i in [0, count - 1]:
+		if _turns_back(points[posmod(i - 1, count)], points[i], points[(i + 1) % count]):
+			_fail(location + ".path", "the path turns straight back at point %d" % i)
+			return false
+	return true
+
+
+## Returns true if the path from a through b to c reverses its direction at b.
+func _turns_back(a: Vector3, b: Vector3, c: Vector3) -> bool:
+	return a.direction_to(b).dot(b.direction_to(c)) < -0.9999
+
+
 ## Checks that value is at least 3 distinct points with an area, whose edges only meet their neighbors.
 func _check_polygon(value: Variant, _field: Dictionary) -> String:
 	if value is Dictionary:
@@ -838,6 +908,26 @@ func _build_extrude(data: Dictionary, _location: String) -> CSGShape3D:
 	var mesh := Extrude.new()
 	mesh.polygon = _to_polygon(data["polygon"])
 	mesh.depth = data["depth"]
+	return _mesh_node(mesh, data)
+
+
+## Builds a sweep; a path shape becomes a closed path in the xy plane whose section y points along +z.
+func _build_sweep(data: Dictionary, _location: String) -> CSGShape3D:
+	var mesh := Sweep.new()
+	mesh.polygon = _to_polygon(data["polygon"])
+	var path: Variant = data["path"]
+	if path is Dictionary:
+		var points := PackedVector3Array()
+		for point in _to_polygon(path):
+			points.append(Vector3(point.x, point.y, 0.0))
+		mesh.path = points
+		mesh.closed = true
+		mesh.up = Vector3.BACK
+	else:
+		mesh.path = _to_path(path)
+		mesh.closed = data.get("closed", false)
+		mesh.corner_radius = data.get("cornerRadius", 0)
+		mesh.corner_segments = int(data.get("cornerSegments", 4))
 	return _mesh_node(mesh, data)
 
 
@@ -966,6 +1056,13 @@ func _rect_points(data: Dictionary) -> PackedVector2Array:
 				points.append(point)
 	if points.size() > 1 and points[0].is_equal_approx(points[-1]):
 		points.remove_at(points.size() - 1)
+	return points
+
+
+func _to_path(value: Array) -> PackedVector3Array:
+	var points := PackedVector3Array()
+	for point: Array in value:
+		points.append(_to_vector3(point))
 	return points
 
 
