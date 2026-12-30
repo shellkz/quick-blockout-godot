@@ -138,6 +138,8 @@ static func _fields(fields: Dictionary, indent: String) -> String:
 			notes.append("> %s" % field.above)
 		if field.has("min"):
 			notes.append(">= %s" % field.min)
+		if field.has("max"):
+			notes.append("<= %s" % field.max)
 		if field.has("default"):
 			notes.append("default %s" % field.default)
 		lines.append("%s%s: %s. %s" % [indent, key, ", ".join(notes), field.description])

@@ -6,6 +6,7 @@ const Extrude = preload("res://scripts/csg/extrude_mesh.gd")
 const Frustum = preload("res://scripts/csg/frustum_mesh.gd")
 const Mirror = preload("res://scripts/csg/csg_mirror_3d.gd")
 const Paint = preload("res://scripts/csg/csg_paint_3d.gd")
+const Spin = preload("res://scripts/csg/spin_mesh.gd")
 const Sweep = preload("res://scripts/csg/sweep_mesh.gd")
 
 ## Meta of a CSG root: its location in the JSON, for errors.
@@ -23,6 +24,7 @@ const DEFAULT_COLOR := Color("#d9ccb8")
 ## - type: a key of types.
 ## - required: true if the field must be written. Default false.
 ## - min: the smallest allowed number. above: the allowed numbers must be more than this.
+## - max: the largest allowed number.
 ## - default: the default value for explain, a number or a text.
 ## - description: text for explain.
 
@@ -182,6 +184,17 @@ var nodes := {
 		},
 		"check": _check_sweep,
 		"build": _build_sweep,
+	},
+	"spin": {
+		"description": "A cross-section (polygon) turned about the node's own y axis: x is the distance from the axis (0 or more), y is the height. Points on the axis close the shape there. For a solid bottle, trace half its outline from the bottom center out, up the outside and back to the axis at the top; for a hollow pot, draw the wall's thickness into the section. Turning starts at +x and goes counter-clockwise seen from above; less than 360 degrees closes the two ends with the section. Lay it down with rotation, as with cylinder. For bottles, pots, bowls, vases, lamp shades, wheels; for a ring, sweep a circle along a circle path.",
+		"fields": {
+			"polygon": {"type": "polygon", "required": true, "description": "The cross-section: [x, y] points with x >= 0, in order around it"},
+			"degrees": {"type": "number", "above": 0, "max": 360, "default": 360, "description": "How far to turn"},
+			"segments": {"type": "count", "min": 3, "default": DEFAULT_SEGMENTS, "description": "Number of sides for a full turn; a part turn uses its share"},
+			"material": SHAPE_MATERIAL,
+		},
+		"check": _check_spin,
+		"build": _build_spin,
 	},
 	"group": {
 		"description": "Its children, moved and rotated as one piece. Child coordinates are relative to the group's origin. Inside subtract or paint, the children are joined into one shape; elsewhere they stay separate parts that may overlap.",
@@ -685,6 +698,8 @@ func _check_cylinder(data: Dictionary, location: String) -> bool:
 
 func _check_number(value: Variant, field: Dictionary) -> String:
 	if not _is_number(value) or not _in_range(value, field):
+		if field.has("above") and field.has("max"):
+			return "must be a number more than %s and at most %s" % [field.above, field.max]
 		if field.has("above"):
 			return "must be a number more than %s" % field.above
 		if field.has("min"):
@@ -782,6 +797,21 @@ func _check_sweep(data: Dictionary, location: String) -> bool:
 	return true
 
 
+## Checks that every point of a spin's polygon has x of 0 or more.
+func _check_spin(data: Dictionary, location: String) -> bool:
+	var polygon: Variant = data.get("polygon")
+	if polygon is Dictionary:
+		_fail(location + ".polygon", "must be points; a shape is centered on the axis and would cross it")
+		return false
+	if polygon is not Array or _check_polygon(polygon, {}) != "":
+		return true
+	for i in polygon.size():
+		if polygon[i][0] < 0:
+			_fail(location + ".polygon", "point %d has x below 0; the section must stay on one side of the axis" % i)
+			return false
+	return true
+
+
 ## Returns true if the path from a through b to c reverses its direction at b.
 func _turns_back(a: Vector3, b: Vector3, c: Vector3) -> bool:
 	return a.direction_to(b).dot(b.direction_to(c)) < -0.9999
@@ -851,9 +881,13 @@ func _check_nodes(value: Variant, _field: Dictionary) -> String:
 	return "" if value is Array and not value.is_empty() else "must be a non-empty array"
 
 
-## Returns true if value meets the min and above limits of field.
+## Returns true if value meets the min, above and max limits of field.
 func _in_range(value: float, field: Dictionary) -> bool:
-	return (not field.has("min") or value >= field.min) and (not field.has("above") or value > field.above)
+	return (
+		(not field.has("min") or value >= field.min)
+		and (not field.has("above") or value > field.above)
+		and (not field.has("max") or value <= field.max)
+	)
 
 
 func _is_number(value: Variant) -> bool:
@@ -928,6 +962,14 @@ func _build_sweep(data: Dictionary, _location: String) -> CSGShape3D:
 		mesh.closed = data.get("closed", false)
 		mesh.corner_radius = data.get("cornerRadius", 0)
 		mesh.corner_segments = int(data.get("cornerSegments", 4))
+	return _mesh_node(mesh, data)
+
+
+func _build_spin(data: Dictionary, _location: String) -> CSGShape3D:
+	var mesh := Spin.new()
+	mesh.polygon = _to_polygon(data["polygon"])
+	mesh.degrees = data.get("degrees", 360)
+	mesh.segments = int(data.get("segments", DEFAULT_SEGMENTS))
 	return _mesh_node(mesh, data)
 
 
