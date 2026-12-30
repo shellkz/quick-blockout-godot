@@ -51,44 +51,8 @@ quick-blockout x.json --gltf --preview
 - [x] 截面 extrude：給一組 2D 點當截面，拉出一段厚度；支援凹多邊形。例如門窗洞、廣告橫條、L 形座椅、三角吊環、屋簷、樓梯側面
 - [x] 截面沿路徑掃過（sweep）：截面沿一串 3D 點掃過，路徑可以封閉，轉角是斜接，可以有圓角。例如扶桿、座椅扶手、水管、欄杆
 - [x] 截面旋轉（spin）：截面繞 y 軸轉一圈或一段角度，x 是離軸的距離，y 是高度。例如寶特瓶、花盆、碗、燈罩、輪胎、圓環；比疊很多個 cylinder 乾淨，中空和壁厚直接寫在截面裡，不用 subtract
-- [ ] 等距重複（array）：給數量和間距，重複同一組子節點，例如 `count: 4, step: [0.46, 0, 0]`。例如吊環、天花板燈、座位凹槽、柵欄、窗戶、階梯
-
-做法：extrude、sweep、spin 都用自己產生的 mesh（`scripts/csg/` 的 `extrude_mesh.gd`、`sweep_mesh.gd`、`spin_mesh.gd`，共用 `polygon_mesh_util.gd`；和 frustum 一樣是 `CSGMesh3D`），因為 `subtract` 裡的 mirror（`CSGMirror3D`）只能複製 `CSGMesh3D`，CSGPolygon3D 的鏡像複本會不見。截面可以直接寫點，或用 `circle`、`rect`（可以有圓角）。
-
-```
-extrude: CSGMesh3D（ExtrudeMesh：polygon、depth，厚度沿 z 置中）
-sweep:   CSGMesh3D（SweepMesh：polygon、path、closed、corner_radius、corner_segments）
-spin:    CSGMesh3D（SpinMesh：polygon、degrees、segments）
-```
-
-注意：
-- extrude 的點照寫的位置用，只有厚度沿 z 置中；`circle`、`rect` 以 [0, 0] 為中心，用 `position` 移動。
-- sweep 不用 CSGPolygon3D 的路徑模式：它沿曲線取樣，轉角只照當地切線轉，90° 角會變窄或扭到，沒有斜接（miter）。SweepMesh 自己算：
-  - 每個轉角的截面放在兩段的角平分面上（把前一段的截面沿前進方向投影到這個面），厚度不會變窄，接縫是乾淨的斜角。
-  - 截面方向沿路徑平行移動，不會扭轉。截面的 y 一開始朝上（點路徑是 +y，路徑剛好垂直時改 +z；形狀路徑是 +z），x 是沿路徑前進時的右手邊；形狀路徑是逆時針，所以 x 朝外。
-  - 開放路徑兩端加端蓋（三角化截面）；封閉路徑沒有端蓋，起點也當轉角斜接。
-  - 不用 Curve3D：JSON 直接給點，圓角靠在轉角插圓弧點。
-- sweep 的 JSON：
-  ```json
-  {"type": "sweep", "polygon": {"circle": 0.02}, "path": [[0, 0, 0], [0, 1, 0], [0.3, 1, 0]], "cornerRadius": 0.05}
-  {"type": "sweep", "polygon": {"rect": [0.08, 0.05]}, "path": {"rect": [1.2, 1.5], "radius": 0.1}}
-  ```
-  - `polygon`：截面，和 extrude 同一個型別，也能用 `circle`、`rect`。截面的 [0, 0] 在路徑線上：以 [0, 0] 為中心時路徑是中線；點寫成 x 從 0 到寬度時，整條長在路徑右手邊（形狀路徑就是外側），path 可以直接寫洞口尺寸。
-  - `path`：至少 2 個 [x, y, z] 點，或 OUTLINE SHAPES 的形狀（xy 平面、以原點為中心、封閉），用 `position`、`rotation` 移動。
-  - `closed`：點路徑是否封閉，預設 false。`cornerRadius`、`cornerSegments`：點路徑每個轉角的圓角半徑和段數；轉角兩邊的段太短時半徑會縮小。這三個不能和形狀路徑一起用。
-  - 相鄰的點不能重疊，路徑不能原地折返。截面太大、轉角太急時網格會自我穿插，不會報錯。
-- spin 的 JSON：
-  ```json
-  {"type": "spin", "polygon": [[0, 0], [0.03, 0], [0.03, 0.15], [0.012, 0.2], [0, 0.2]], "degrees": 360, "segments": 12}
-  ```
-  - `polygon`：一定是封閉的截面。x 是離軸距離，y 是高度。實心的瓶子畫剖半後的一半輪廓，從底部中心出發，沿外側往上，再回到軸上；中空的花盆、碗把壁厚畫進截面，不用 subtract。軸上的點轉起來重疊，那些三角形面積是 0，直接跳過，表面剛好閉合。
-  - 軸固定是節點自己的 y，沒有 axis 欄位：和 cylinder 一樣用 `rotation` 放倒，放在 group 裡也跟著轉。
-  - `degrees`：預設 360；不到 360 時兩端用截面補蓋。從 +x 開始，從上往下看逆時針轉，和 rotation 的正角度同方向；換起點用 rotation 的 y。
-  - `segments`：轉一圈的邊數，預設 12；轉一段角度時按比例算。
-  - 截面的點 x 不能小於 0，否則會跨過軸、自我穿插，要報錯。`circle`、`rect` 以 [0, 0] 為中心，一定跨過軸，所以 spin 不能用形狀；圓環改用 sweep（circle 路徑加 circle 截面）。
-- 截面不能自我交叉。三種都要能當 `subtract` 的切割體。
-- array 要能放在 `subtract` 裡，一次切出多個洞；最好可以選擇以原點置中排列。
-- 之後可以加截面的圓角（每個點寫成 `[x, y, r]`）和預設形狀。
+- [x] 等距重複（array）：給數量和間距，重複同一組子節點，例如 `count: 4, step: [0.46, 0, 0]`。例如吊環、天花板燈、座位凹槽、柵欄、窗戶、階梯
+- [x] 環形陣列（radial）：繞 y 軸等角度重複同一組子節點，例如 `count: 6`。例如圓桌的椅子、輪輻、時鐘刻度、花瓣、圓凳的腳
 
 ## v0.5.0 Reference Model
 
@@ -129,6 +93,7 @@ spin:    CSGMesh3D（SpinMesh：polygon、degrees、segments）
 **形狀**
 
 - [ ] 交集：只留下形狀重疊的部分
+- [ ] 截面的個別圓角：每個點寫成 `[x, y, r]`，只把指定的轉角做成圓角
 
 **預覽**
 

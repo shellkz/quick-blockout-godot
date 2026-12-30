@@ -218,6 +218,25 @@ var nodes := {
 		},
 		"build": _build_mirror,
 	},
+	"array": {
+		"description": "count copies of its children, each moved by step from the one before. The first copy stays at the array's origin, or with center the copies are centered on it. Each copy is a group; inside subtract or paint the copies are joined into one shape, so one array of cutters makes a row of holes. For rows of columns, posts, seats, lights, windows, and stairs (step up and forward).",
+		"fields": {
+			"count": {"type": "count", "min": 1, "required": true, "description": "Number of copies"},
+			"step": {"type": "vec3", "required": true, "description": "[x, y, z] move from one copy to the next"},
+			"center": {"type": "bool", "default": "false", "description": "Centers the row of copies on the array's origin"},
+			"nodes": {"type": "nodes", "required": true, "description": "Children to copy"},
+		},
+		"build": _build_array,
+	},
+	"radial": {
+		"description": "count copies of its children, turned about the node's own y axis. Put the children at the radius, such as a chair at [0.8, 0, 0]; each copy turns with its position, so chairs keep facing the center. Turning goes counter-clockwise seen from above. A full 360 degrees spaces the copies evenly (6 copies: every 60 degrees); less puts the first and last copies at the two ends of the angle. Each copy is a group, as in array. For chairs around a round table, spokes, clock marks, petals, legs of a round stool.",
+		"fields": {
+			"count": {"type": "count", "min": 1, "required": true, "description": "Number of copies"},
+			"degrees": {"type": "number", "above": 0, "max": 360, "default": 360, "description": "The angle the copies spread over"},
+			"nodes": {"type": "nodes", "required": true, "description": "Children to copy"},
+		},
+		"build": _build_array,
+	},
 	"paint": {
 		"description": "Changes the part of body inside region to material; the shape stays the same. For windows, lights, stripes and tape. region should stick out a little past the surface of body; to paint several areas, make region a group.",
 		"fields": {
@@ -313,10 +332,11 @@ func _read_model(json_path: String) -> Variant:
 	return json.data["solid"]
 
 
-## Builds group and mirror as Node3D with their children, and any other node as a CSG tree.
+## Builds group, mirror, array and radial as Node3D with their children, and any other node as a
+## CSG tree. The copies of an array or radial are Node3D children of its Node3D.
 ## Returns null on failure.
 func _build_part(data: Variant, location: String) -> Node3D:
-	if data is not Dictionary or data.get("type") not in ["group", "mirror"]:
+	if data is not Dictionary or data.get("type") not in ["group", "mirror", "array", "radial"]:
 		var shape := _build_node(data, location)
 		if shape != null:
 			shape.set_meta(LOCATION_META, location)
@@ -330,15 +350,49 @@ func _build_part(data: Variant, location: String) -> Node3D:
 		for axis: String in data["axes"]:
 			axes |= 1 << AXES.find(axis)
 		part.set_meta(MIRROR_META, axes)
-	var children: Array = data["nodes"]
-	for i: int in children.size():
-		var child := _build_part(children[i], "%s.nodes[%d]" % [location, i])
-		if child == null:
+	var targets: Array[Node3D] = [part]
+	if data["type"] in ["array", "radial"]:
+		targets = _array_copies(data, false)
+		for copy in targets:
+			part.add_child(copy, true)
+	for target in targets:
+		if not _add_parts(target, data["nodes"], location + ".nodes"):
 			part.free()
 			return null
-		part.add_child(child, true)
 	_apply_common(part, data)
 	return part
+
+
+## Builds each of children as a part and adds it to parent. Returns false on failure.
+func _add_parts(parent: Node3D, children: Array, location: String) -> bool:
+	for i: int in children.size():
+		var child := _build_part(children[i], "%s[%d]" % [location, i])
+		if child == null:
+			return false
+		parent.add_child(child, true)
+	return true
+
+
+## Returns the copies of an array or radial: count new Node3D, or CSGCombiner3D if csg is true,
+## named after the node and its copy number, moved by step or turned about y.
+func _array_copies(data: Dictionary, csg: bool) -> Array[Node3D]:
+	var count := int(data["count"])
+	var radial: bool = data["type"] == "radial"
+	var step := Vector3.ZERO if radial else _to_vector3(data["step"])
+	var start := -step * (count - 1) / 2.0 if data.get("center", false) else Vector3.ZERO
+	var degrees: float = data.get("degrees", 360)
+	# A full turn would put the last copy on the first, so it divides by count instead.
+	var angle := degrees / count if is_equal_approx(degrees, 360.0) else degrees / maxi(count - 1, 1)
+	var copies: Array[Node3D] = []
+	for i in count:
+		var copy: Node3D = CSGCombiner3D.new() if csg else Node3D.new()
+		copy.name = "%s_%d" % [data.get("name", data["type"]), i + 1]
+		if radial:
+			copy.rotation_degrees.y = angle * i
+		else:
+			copy.position = start + step * i
+		copies.append(copy)
+	return copies
 
 
 ## Appends to shapes every CSG shape in node and its descendants that is not inside another CSG shape.
@@ -995,6 +1049,15 @@ func _add_nodes(parent: CSGShape3D, children: Array, location: String, operation
 		if i > 0:
 			child.operation = operation
 		parent.add_child(child, true)
+
+
+## Builds a CSGCombiner3D that holds a CSGCombiner3D for each copy of an array or radial.
+func _build_array(data: Dictionary, location: String) -> CSGShape3D:
+	var combiner := CSGCombiner3D.new()
+	for copy in _array_copies(data, true):
+		combiner.add_child(copy, true)
+		_add_nodes(copy as CSGShape3D, data["nodes"], location + ".nodes", CSGShape3D.OPERATION_UNION)
+	return combiner
 
 
 ## Builds a CSGMirror3D that holds the union of nodes.
